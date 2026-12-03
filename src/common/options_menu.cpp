@@ -142,6 +142,24 @@ const Item kDisplay[] = {
     {"Widescreen", [] { return OnOff(Opt().widescreen); }, [](int) { Opt().widescreen = !Opt().widescreen; }},
     {"Keep Bodies", [] { return OnOff(Opt().keep_bodies); }, [](int) { Opt().keep_bodies = !Opt().keep_bodies; }},
 };
+// gamma in tenths, brightness in its steps (app::PictureGamma, app::PictureBlack)
+const Item kPicture[] = {
+    {"Gamma", [] { return Tenths(app::PictureGamma(app::Get())); },
+     [](int dir) {
+         int tenths = std::clamp(int(app::PictureGamma(app::Get()) * 10.0f + 0.5f) + dir, int(app::kGammaMin * 10),
+                                 int(app::kGammaMax * 10));
+         app::Get().gamma = float(tenths) / 10.0f;
+     }},
+    {"Brightness",
+     [] {
+         int b = std::clamp(app::Get().brightness, -app::kBrightnessMax, app::kBrightnessMax);
+         return (b > 0 ? "+" : "") + std::to_string(b);
+     },
+     [](int dir) {
+         app::Get().brightness =
+             std::clamp(app::Get().brightness + dir, -app::kBrightnessMax, app::kBrightnessMax);
+     }},
+};
 const Item kMouse[] = {
     {"Sensitivity X", [] { return Tenths(Opt().mouse_sensitivity); },
      [](int dir) { StepTenths(Opt().mouse_sensitivity, dir); }},
@@ -184,7 +202,8 @@ constexpr Page MakePage(const char* name, const Item (&items)[N]) {
     static_assert(N <= menu::kKeyRows, "a page has a row under the category for each item");
     return {name, items, N};
 }
-const Page kPages[] = {MakePage("Display", kDisplay),         MakePage("Mouse", kMouse),
+const Page kPages[] = {MakePage("Display", kDisplay),         MakePage("Picture", kPicture),
+                       MakePage("Mouse", kMouse),
                        MakePage("Move Keys", kMoveKeys),      MakePage("Combat Keys", kCombatKeys),
                        MakePage("Weapon Keys", kWeaponKeys),  MakePage("Look Keys", kLookKeys),
                        MakePage("Other Keys", kOtherKeys)};
@@ -234,6 +253,8 @@ struct Saved {
     app::DisplayMode display_mode;
     uint32_t render_percent, fps_cap;
     bool vsync;
+    float gamma;
+    int32_t brightness;
     Options game;
 };
 Saved g_saved;  // game thread
@@ -309,7 +330,7 @@ void Confirm() {
 
 void Save() {
     const app::Settings& s = app::Get();
-    g_saved = {s.display_mode, s.render_percent, s.fps_cap, s.vsync, Opt()};
+    g_saved = {s.display_mode, s.render_percent, s.fps_cap, s.vsync, s.gamma, s.brightness, Opt()};
 }
 
 void Revert() {
@@ -318,6 +339,8 @@ void Revert() {
     s.render_percent = g_saved.render_percent;
     s.fps_cap = g_saved.fps_cap;
     s.vsync = g_saved.vsync;
+    s.gamma = g_saved.gamma;
+    s.brightness = g_saved.brightness;
     Options& o = Opt();
     const Options& was = g_saved.game;
     o.fps60 = was.fps60;

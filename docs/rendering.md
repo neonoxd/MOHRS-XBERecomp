@@ -32,3 +32,25 @@ showed there. The console does the same.
 on, func greater and ref 0; the block's fields are put back after the call, and the apply's caches hold what the device
 was sent. With those blend factors a texel of alpha 0 leaves the target as it was, so only its depth (and stencil)
 write is dropped. Partly clear texels (hair edges) still write depth, as before.
+
+## Picture
+
+The frame reaches the window through one full-screen blit (`BlitFrame`, `sdk/runtime/gpu/d3d12.cpp`). It applies, in
+order, the game's gamma ramp, then the player's gamma and brightness (PC Options > Picture, `gamma` and `brightness`
+in `settings.toml`). The F3 captures and the overlay (ImGui) are not changed.
+
+- Gamma: each channel to the power 1 / gamma, 0.5 to 2.0 (`app::PictureGamma`). Above 1 brightens the mid tones,
+  black and white stay.
+- Brightness: the black level, -10 to +10 in steps of 0.025 (`app::PictureBlack`). Above 0, black is lifted to that
+  level and the rest is scaled into what is left (`b + c(1 - b)`); below 0, that much is taken off and the rest
+  stretched back to white (`(c - |b|) / (1 - |b|)`, clamped). White stays white either way.
+
+The game's ramp comes from two functions, the only callers of `D3DDevice_SetGammaRamp`: one builds a ramp from base
+ramps (`0x39CAD0` in default.xbe, red, green and blue, 256 bytes each) with a scale per channel and an offset, the
+other sets a ramp it is given. The SDK keeps the ramp as a 256 x 1 lookup and skips it while it is the identity.
+
+| | default.xbe | moh3rdc.xbe |
+|---|---:|---:|
+| Ramp from the base ramps (scales in XMM1 to XMM3, offset in XMM0) | `0x17089D` | `0x169C6D` |
+| Ramp set from a given one | `0x170950` | `0x169D20` |
+| `D3DDevice_SetGammaRamp` | `0x1BB7E0` | `0x1B4BE0` |

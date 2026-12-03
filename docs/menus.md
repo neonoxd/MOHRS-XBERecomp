@@ -13,7 +13,7 @@ pause and multiplayer pause archives round-trip byte for byte.
 
 The shell's **Options** and the pause screen's **Preferences** get a **PC Options** entry under Audio, opening a
 screen in the game's menu art laid out like HUD Options. Its first row, **Category**, picks what the rows under it
-show (left and right go round the seven):
+show (left and right go round the eight):
 
 | Category | Rows | `settings.toml` |
 |---|---|---|
@@ -25,6 +25,8 @@ show (left and right go round the seven):
 | | Field of View (45 to 140 in steps of 5, 70 original) | `fov` |
 | | Widescreen (On, Off) | `widescreen` |
 | | Keep Bodies (On, Off; [keep-bodies.md](keep-bodies.md)) | `keep_bodies` |
+| Picture | Gamma (0.5 to 2.0 in steps of 0.1, 1.0 original; [rendering.md](rendering.md#picture)) | `gamma` |
+| | Brightness (-10 to +10, 0 original) | `brightness` |
 | Mouse | Sensitivity X, Sensitivity Y (0.1 to 5.0) | `mouse_sensitivity`, `mouse_vertical_sensitivity` |
 | | Invert X, Invert Y (On, Off) | `invert_mouse_x`, `invert_mouse` |
 | Move Keys | Move Forward, Move Back, Strafe Left, Strafe Right, Jump, Crouch, Walk | `[keys]` |

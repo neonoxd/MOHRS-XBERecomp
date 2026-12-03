@@ -25,6 +25,8 @@ struct Settings {
     uint32_t render_percent = 100;   // of the output height
     uint32_t fps_cap = 60;           // 0 unlimited, kFpsCapRefresh the monitor's refresh rate
     bool vsync = true;
+    float gamma = 1.0f;              // the frame's colour to 1 / this power, kGammaMin to kGammaMax
+    int32_t brightness = 0;          // black level in steps of kBlackStep, -kBrightnessMax to kBrightnessMax
     uint32_t aniso = 0;              // 0 as the game asks
     bool custom_textures = true;     // images in textures\replacement\ beside the exe replace the game's
     bool dump_textures = false;      // each texture once into textures\dumps\ beside the exe
@@ -34,6 +36,18 @@ struct Settings {
 };
 
 Settings& Get();
+// the picture settings as the frame is shown with them
+inline constexpr float kGammaMin = 0.5f, kGammaMax = 2.0f;
+inline constexpr int32_t kBrightnessMax = 10;
+inline constexpr float kBlackStep = 0.025f;
+inline float PictureGamma(const Settings& s) {
+    if (!(s.gamma == s.gamma)) return 1.0f;  // NaN from the file
+    return s.gamma < kGammaMin ? kGammaMin : s.gamma > kGammaMax ? kGammaMax : s.gamma;
+}
+inline float PictureBlack(const Settings& s) {
+    int32_t b = s.brightness < -kBrightnessMax ? -kBrightnessMax : s.brightness > kBrightnessMax ? kBrightnessMax : s.brightness;
+    return float(b) * kBlackStep;
+}
 void Load();
 void Save();
 void LogSettings();  // every setting, as the settings file has them

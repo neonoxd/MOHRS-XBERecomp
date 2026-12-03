@@ -117,7 +117,7 @@ bool CaptureOn() {
 }
 
 const char* kBlitHlsl = R"(
-cbuffer B : register(b1) { float4 uvrect; float4 opts; };
+cbuffer B : register(b1) { float4 uvrect; float4 opts; float4 adj; };
 Texture2D img : register(t0);
 Texture2D lut : register(t1);
 SamplerState ls : register(s0);
@@ -139,6 +139,10 @@ float4 psmain(O i) : SV_Target {
     c /= n * n;
     c.rgb *= opts.w;
     if (opts.x > 0) c.rgb = float3(lut.Sample(ps, float2(c.r, 0.5)).r, lut.Sample(ps, float2(c.g, 0.5)).g, lut.Sample(ps, float2(c.b, 0.5)).b);
+    // the player's picture: gamma, then the black level, white staying white
+    if (adj.x != 1) c.rgb = pow(saturate(c.rgb), 1 / adj.x);
+    if (adj.y > 0) c.rgb = adj.y + c.rgb * (1 - adj.y);
+    else if (adj.y < 0) c.rgb = saturate((c.rgb + adj.y) / (1 + adj.y));
     return float4(c.rgb, opts.y > 0 ? c.a : 1);
 }
 )";
@@ -377,6 +381,8 @@ struct BlitOptions {
     float mul = 1;            // colour scale
     DXGI_FORMAT rtv = kBgra;  // the target's format
     bool over = false;        // premultiplied over the target, which keeps its alpha
+    float gamma_power = 1;    // the colour to 1 / this power, after the lookup
+    float black = 0;          // above 0 lifts black to this, below 0 takes this off and stretches the rest to white
 };
 
 // Shrink's settings past the source and the size
@@ -1420,8 +1426,9 @@ void D3D12Backend::Blit(ID3D12Resource* src, DXGI_FORMAT fmt, const float uvrect
     dev_->CreateShaderResourceView(lut_.Get(), &sv, Cpu(srv_heap_.Get(), slot + 1, srv_inc_));
     uint32_t si = EnsureBlitSamplers();
     Alloc cb = Upload(256, 256);
-    float c[8] = {uvrect[0], uvrect[1], uvrect[2], uvrect[3],
-                  o.gamma ? 1.0f : 0.0f, o.alpha ? 1.0f : 0.0f, float(o.taps), o.mul};
+    float c[12] = {uvrect[0], uvrect[1], uvrect[2], uvrect[3],
+                   o.gamma ? 1.0f : 0.0f, o.alpha ? 1.0f : 0.0f, float(o.taps), o.mul,
+                   o.gamma_power, o.black, 0, 0};
     std::memcpy(cb.cpu, c, sizeof(c));
     DrawFullScreen(EnsureBlitPipeline(o.rtv, o.over), cb.gpu, slot, si);
 }
@@ -3300,7 +3307,9 @@ void D3D12Backend::BlitFrame(Target& t) {
     cl_->RSSetScissorRects(1, &scissor);
     ForgetClState();
     Transition(t.res.Get(), t.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    Blit(t.res.Get(), t.fmt, uv, {.gamma = gamma_});
+    const app::Settings& s = app::Get();
+    Blit(t.res.Get(), t.fmt, uv,
+         {.gamma = gamma_, .gamma_power = app::PictureGamma(s), .black = app::PictureBlack(s)});
 }
 
 void D3D12Backend::RenderUi() {
