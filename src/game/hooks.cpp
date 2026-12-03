@@ -88,10 +88,13 @@ X86_FUNC(sub_00165390) { game::LockedStreamTake(ctx, base, __imp__sub_00165390, 
 X86_EXTERN_FUNC(__imp__sub_0017D010);
 X86_FUNC(sub_0017D010) { game::ApplyStateBlock(ctx, base, __imp__sub_0017D010); }
 
-// the dust volume draws every particle, as the PS2 does (src/common/dust_cull.h): 0xB4FA0 is the last call before
-// 0xB1110 compares a particle's alpha with the threshold at its [esp+0xEC]
+// PS2 Dust (src/common/dust_cull.h): 0xB4FA0 is the last call before 0xB1110 compares a particle's alpha with the
+// threshold at its [esp+0xEC] and turns it by [esp+0xB0] + random * [esp+0x14C]
 X86_EXTERN_FUNC(__imp__sub_000B4FA0);
-X86_FUNC(sub_000B4FA0) { game::DrawAllDust(ctx, base, __imp__sub_000B4FA0, 0xB204A, 0xEC); }
+X86_FUNC(sub_000B4FA0) {
+    static constexpr game::DustLoop kLoop{0xB204A, 0xEC, 0xB0, 0x14C};
+    game::Ps2DustParticle(ctx, base, __imp__sub_000B4FA0, kLoop);
+}
 // and unfogged, as the PS2 draws it: 0x17E880 ends 0xB1110's batch, which draws it
 X86_EXTERN_FUNC(__imp__sub_0017E880);
 X86_FUNC(sub_0017E880) { game::EndDustUnfogged(ctx, base, __imp__sub_0017E880, 0xB2768, 0x1CC630); }

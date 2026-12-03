@@ -70,6 +70,13 @@ particles, so in a dusty room it left out about half of them (181 of 341 quads i
 the particles' alphas run from 0 to 6 of its 128 (a GS dump of the 1_1 dock: 209 quads, alphas 0 to 6), so the test
 keeps only those of alpha 3 and up.
 
+A particle turns by (spin min + r * (spin max - spin min)) * 2pi * life * t, where r is its random number, t is its
+age over 59.94 * life (50 * life on PAL), and spin min, spin max and life are the definition's `+0x94`, `+0x98` and
+`+0x90`. The loop keeps the two terms on its stack: spin min * 2pi * life and (spin max - spin min) * 2pi * life. The
+PS2 turns its dust in the rotating VU1 program beside `MOHParticle`, which gets the same t and computes
+2pi * spin * t, with no life factor. The Xbox's dust therefore turns life times faster: 10.6 times in the 1_1 dock
+(life 10.59, spin -0.062 to 0.198).
+
 The volume draws its quads in one immediate mode batch with fog on, so they are fogged like the level, by depth
 (linear from -25 to 55 there): at the dust's distance (depth 2 to 39 in the dock, 19 in the middle) about half of
 their colour goes to the fog colour, and a faint quad's difference from what is behind it shrinks by two to three
@@ -79,6 +86,8 @@ times. The PS2 draws them with fog off (`FGE` 0 in the dump).
 |---|---:|---:|
 | Dust volume draw | `0xB1110` | `0xA5A90` |
 | Threshold, from the loop's `esp` | `+0xEC` | `+0xFC` |
+| Spin min term, from the loop's `esp` | `+0xB0` | `+0xB8` |
+| Spin range term, from the loop's `esp` | `+0x14C` | `+0x1C0` |
 | Alpha compared with the threshold | `0xB20AA` | `0xA6A4A` |
 | Last call before the comparison | `0xB4FA0` | `0xA9980` |
 | Its return address | `0xB204A` | `0xA69EA` |
@@ -86,9 +95,11 @@ times. The PS2 draws them with fog off (`FGE` 0 in the dump).
 | Its return address | `0xB2768` | `0xA7112` |
 | `D3D_RenderState` | `0x1CC630` | `0x1C5A30` |
 
-With PS2 Dust on (PC Options > Picture, `ps2_dust` in `settings.toml`, off by default), `DrawAllDust`
-(`src/common/dust_cull.cpp`), which overrides that last call, sets the threshold to 0. Called from the volume, the
-call is entered with the stack 0x40 below the loop's. Only particles that would pack to alpha 0 are then left out.
+With PS2 Dust on (PC Options > Picture, `ps2_dust` in `settings.toml`, off by default), `Ps2DustParticle`
+(`src/common/dust_cull.cpp`), which overrides that last call, sets the threshold to 0 and rewrites the spin terms to
+spin min * 2pi and (spin max - spin min) * 2pi, reading the definition through `this` (`[[[ebx+0x140]+8]+8]`, each
+field's value at `+8` of the object it points to). Called from the volume, the call is entered with the stack 0x40
+below the loop's. Only particles that would pack to alpha 0 are then left out, and the dust turns at the PS2's rate.
 `EndDustUnfogged`, which overrides the batch end call, clears `D3DRS_FOGENABLE` (deferred state 92 in
 `D3D_RenderState`, read again at the draw) when called from the volume and puts it back after it, so the dust is drawn
 unfogged as on the PS2.

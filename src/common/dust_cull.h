@@ -1,14 +1,20 @@
 #pragma once
-// The dust volume (0xB1110, co-op 0xA5A90; the PS2's MOHParticle VU1 program) draws a particle when its alpha, packed
-// into 0-255, is above a threshold the function keeps on its stack: 5, or 3 when the definition's largest alpha is
-// under 7. The PS2 draws every particle. The dust is made of many faint particles (alpha 0 to 6 of the PS2's 128), so
-// the ones skipped held a good part of its density. The Xbox also draws the dust with fog on, which pulls its colour
-// toward the fog colour by depth (about half at the dust's usual distance), where the PS2 draws it with fog off.
-// With PS2 Dust on (PC Options > Picture, setting ps2_dust, off by default):
-// - the threshold is set to 0, so only particles that would pack to alpha 0 are left out. It is set from the last
-//   call before the comparison (0xB4FA0, co-op 0xA9980), which is entered with the stack 0x40 below the loop's.
-// - D3DRS_FOGENABLE is cleared around the call that ends the dust's immediate mode batch (0x17E880, co-op 0x177C50,
-//   which runs D3DDevice_End and so the draw) and put back after it.
+// The dust volume (0xB1110, co-op 0xA5A90) is the Xbox's CPU version of the PS2's VU1 particle programs. Its dust
+// differs from the PS2's in three ways, which PS2 Dust (PC Options > Picture, setting ps2_dust, off by default)
+// takes back:
+// - it draws a particle when its alpha, packed into 0-255, is above a threshold kept on its stack: 5, or 3 when the
+//   definition's largest alpha is under 7. The PS2 draws every particle. The dust is made of many faint particles
+//   (alpha 0 to 6 of the PS2's 128), so the ones skipped held a good part of its density. PS2 Dust sets the
+//   threshold to 0, so only particles that would pack to alpha 0 are left out.
+// - it turns a particle by (spin min + random * (spin max - spin min)) * 2pi * life * t, where t is its age over
+//   59.94 * life (the definition's +0x94, +0x98 and +0x90), so spin is in turns a second. The PS2's program (the
+//   rotating one beside MOHParticle) leaves life out: spin * t turns, life times slower. PS2 Dust rewrites the two
+//   terms the loop keeps on its stack to spin min * 2pi and (spin max - spin min) * 2pi.
+// - it draws its batch with fog on, which pulls its colour toward the fog colour by depth (about half at the dust's
+//   usual distance), where the PS2 draws it with fog off. PS2 Dust clears D3DRS_FOGENABLE around the call that ends
+//   the batch (0x17E880, co-op 0x177C50, which runs D3DDevice_End and so the draw) and puts it back after it.
+// The threshold and the spin terms are set from the last call before the particle's alpha test (0xB4FA0, co-op
+// 0xA9980), which is entered with the stack 0x40 below the loop's.
 #include <cstdint>
 
 #include "cpu/x86_context.h"
@@ -16,8 +22,15 @@
 namespace game {
 
 using DustCall = void (*)(X86Context&, uint8_t*);
-// ret: the dust loop's return address for this call; threshold: the threshold's offset from the loop's esp
-void DrawAllDust(X86Context& ctx, uint8_t* base, DustCall original, uint32_t ret, uint32_t threshold);
+
+// the dust loop's return address from its last call before the alpha test, and stack offsets from the loop's esp
+struct DustLoop {
+    uint32_t ret;
+    uint32_t threshold;
+    uint32_t spin_min;    // spin min * 2pi * life
+    uint32_t spin_range;  // (spin max - spin min) * 2pi * life
+};
+void Ps2DustParticle(X86Context& ctx, uint8_t* base, DustCall original, const DustLoop& loop);
 // ret: the dust volume's return address for its batch end call; render_state: the XDK's D3D_RenderState table
 void EndDustUnfogged(X86Context& ctx, uint8_t* base, DustCall original, uint32_t ret, uint32_t render_state);
 
