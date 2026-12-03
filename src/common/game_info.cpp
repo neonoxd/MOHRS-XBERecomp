@@ -268,6 +268,7 @@ const app::GameInfo app::kGame = {
                 {"unlocked_fps", &game::Opt().unlocked_fps, nullptr},
                 {"fov", nullptr, &game::Opt().fov},
                 {"keep_bodies", &game::Opt().keep_bodies, nullptr},
+                {"ps2_dust", &game::Opt().ps2_dust, nullptr},
                 {"invert_mouse", &game::Opt().invert_mouse, nullptr},
                 {"invert_mouse_x", &game::Opt().invert_mouse_x, nullptr},
                 {"walk_speed", nullptr, &game::Opt().walk_speed},

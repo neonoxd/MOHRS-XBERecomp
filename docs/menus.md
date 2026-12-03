@@ -27,6 +27,7 @@ show (left and right go round the eight):
 | | Keep Bodies (On, Off; [keep-bodies.md](keep-bodies.md)) | `keep_bodies` |
 | Picture | Gamma (0.5 to 2.0 in steps of 0.1, 1.0 original; [rendering.md](rendering.md#picture)) | `gamma` |
 | | Brightness (-10 to +10, 0 original) | `brightness` |
+| | PS2 Dust (On, Off; off original; [rendering.md](rendering.md#dust-volumes)) | `ps2_dust` |
 | Mouse | Sensitivity X, Sensitivity Y (0.1 to 5.0) | `mouse_sensitivity`, `mouse_vertical_sensitivity` |
 | | Invert X, Invert Y (On, Off) | `invert_mouse_x`, `invert_mouse` |
 | Move Keys | Move Forward, Move Back, Strafe Left, Strafe Right, Jump, Crouch, Walk | `[keys]` |

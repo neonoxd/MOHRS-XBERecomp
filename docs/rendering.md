@@ -54,3 +54,41 @@ other sets a ramp it is given. The SDK keeps the ramp as a 256 x 1 lookup and sk
 | Ramp from the base ramps (scales in XMM1 to XMM3, offset in XMM0) | `0x17089D` | `0x169C6D` |
 | Ramp set from a given one | `0x170950` | `0x169D20` |
 | `D3DDevice_SetGammaRamp` | `0x1BB7E0` | `0x1B4BE0` |
+
+## Dust volumes
+
+A room's floating dust is a dust volume: one draw of camera-facing quads that the game generates every frame from a
+seeded random sequence, so the particles stay put. It is the Xbox's CPU version of the PS2's VU1 program
+`MOHParticle`, and it computes the same values: the definition's colours and alphas are in the PS2's units (`0x80` is
+1) and are scaled by 255/128 (`[0x1E6618]`) before packing, the half size is 2.5 times the definition's size times
+0.5 (the PS2 works it out in screen space to the same size), and the blend comes from the definition (0 adds, 1
+subtracts, 2 blends by alpha).
+
+Before it emits a particle, the volume compares the particle's packed alpha (0 to 255) with a threshold kept on its
+stack: 5, or 3 when the definition's largest alpha is under 7. The PS2 has no such test. Dust is made of many faint
+particles, so in a dusty room it left out about half of them (181 of 341 quads in the 1_1 crate store). On the PS2
+the particles' alphas run from 0 to 6 of its 128 (a GS dump of the 1_1 dock: 209 quads, alphas 0 to 6), so the test
+keeps only those of alpha 3 and up.
+
+The volume draws its quads in one immediate mode batch with fog on, so they are fogged like the level, by depth
+(linear from -25 to 55 there): at the dust's distance (depth 2 to 39 in the dock, 19 in the middle) about half of
+their colour goes to the fog colour, and a faint quad's difference from what is behind it shrinks by two to three
+times. The PS2 draws them with fog off (`FGE` 0 in the dump).
+
+| | default.xbe | moh3rdc.xbe |
+|---|---:|---:|
+| Dust volume draw | `0xB1110` | `0xA5A90` |
+| Threshold, from the loop's `esp` | `+0xEC` | `+0xFC` |
+| Alpha compared with the threshold | `0xB20AA` | `0xA6A4A` |
+| Last call before the comparison | `0xB4FA0` | `0xA9980` |
+| Its return address | `0xB204A` | `0xA69EA` |
+| Call that ends the batch (runs `D3DDevice_End`) | `0x17E880` | `0x177C50` |
+| Its return address | `0xB2768` | `0xA7112` |
+| `D3D_RenderState` | `0x1CC630` | `0x1C5A30` |
+
+With PS2 Dust on (PC Options > Picture, `ps2_dust` in `settings.toml`, off by default), `DrawAllDust`
+(`src/common/dust_cull.cpp`), which overrides that last call, sets the threshold to 0. Called from the volume, the
+call is entered with the stack 0x40 below the loop's. Only particles that would pack to alpha 0 are then left out.
+`EndDustUnfogged`, which overrides the batch end call, clears `D3DRS_FOGENABLE` (deferred state 92 in
+`D3D_RenderState`, read again at the draw) when called from the volume and puts it back after it, so the dust is drawn
+unfogged as on the PS2.

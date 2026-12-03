@@ -4,6 +4,7 @@
 #include "common/cheats.h"
 #include "common/controller_routing.h"
 #include "common/custom_movement.h"
+#include "common/dust_cull.h"
 #include "common/fov.h"
 #include "common/frame_timing.h"
 #include "common/keep_bodies.h"
@@ -66,6 +67,14 @@ X86_FUNC(sub_0015E760) { game::LockedStreamTake(ctx, base, __imp__sub_0015E760, 
 // (src/common/transparent_depth.h)
 X86_EXTERN_FUNC(__imp__sub_001763E0);
 X86_FUNC(sub_001763E0) { game::ApplyStateBlock(ctx, base, __imp__sub_001763E0); }
+
+// the dust volume draws every particle, default.xbe's 0xB4FA0 (src/common/dust_cull.h): 0xA9980 is the last call
+// before 0xA5A90 compares a particle's alpha with the threshold at its [esp+0xFC]
+X86_EXTERN_FUNC(__imp__sub_000A9980);
+X86_FUNC(sub_000A9980) { game::DrawAllDust(ctx, base, __imp__sub_000A9980, 0xA69EA, 0xFC); }
+// and unfogged, default.xbe's 0x17E880: 0x177C50 ends 0xA5A90's batch, which draws it
+X86_EXTERN_FUNC(__imp__sub_00177C50);
+X86_FUNC(sub_00177C50) { game::EndDustUnfogged(ctx, base, __imp__sub_00177C50, 0xA7112, 0x1C5A30); }
 
 // the script's native call opcode, default.xbe's 0x497D0 (src/common/script_guard.h): a native given a destroyed
 // script object does not run

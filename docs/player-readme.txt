@@ -77,11 +77,12 @@ Settings
 Options > PC Options in the main menu, and Preferences > PC Options in the pause screen: the Category row on top
 picks the page. Display has the display mode, render scale, frame rate (30, 60 or unlocked), FPS limit, VSync,
 field of view, widescreen and keep bodies; Picture the gamma (0.5 to 2.0, higher is brighter) and brightness
-(-10 to +10, the black level: up lifts the darks, down deepens them), both shown at once; Mouse the horizontal and vertical sensitivity and inversion; Move,
-Combat, Weapon, Look and Other Keys the key bindings (and the walk speed). Left and right change a row. To bind a
-key, select its row (Enter or a click), then press the new key or mouse button: it replaces the action's keys and
-is taken off any other action. Escape cancels, Backspace leaves the action unbound. Confirm saves, back cancels
-everything changed.
+(-10 to +10, the black level: up lifts the darks, down deepens them), both shown at once, and PS2 Dust (off by
+default: on, dust draws its faintest particles too and is not dimmed by the fog, as in the PS2 version); Mouse the
+horizontal and vertical sensitivity and inversion; Move, Combat, Weapon, Look and Other Keys the key bindings (and
+the walk speed). Left and right change a row. To bind a key, select its row (Enter or a click), then press the new
+key or mouse button: it replaces the action's keys and is taken off any other action. Escape cancels, Backspace
+leaves the action unbound. Confirm saves, back cancels everything changed.
 
 Widescreen fills 16:10, 16:9, ultrawide 21:9 and 32:9 screens: the view is widened to the screen's shape (set
 by the resolution, or the desktop's), the HUD and menus keep their shape in the middle, and the mission movies are

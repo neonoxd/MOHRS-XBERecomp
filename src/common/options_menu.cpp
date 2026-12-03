@@ -159,6 +159,7 @@ const Item kPicture[] = {
          app::Get().brightness =
              std::clamp(app::Get().brightness + dir, -app::kBrightnessMax, app::kBrightnessMax);
      }},
+    {"PS2 Dust", [] { return OnOff(Opt().ps2_dust); }, [](int) { Opt().ps2_dust = !Opt().ps2_dust; }},
 };
 const Item kMouse[] = {
     {"Sensitivity X", [] { return Tenths(Opt().mouse_sensitivity); },
@@ -348,6 +349,7 @@ void Revert() {
     o.fov = was.fov;
     o.widescreen = was.widescreen;
     o.keep_bodies = was.keep_bodies;
+    o.ps2_dust = was.ps2_dust;
     o.mouse_sensitivity = was.mouse_sensitivity;
     o.mouse_vertical_sensitivity = was.mouse_vertical_sensitivity;
     o.invert_mouse = was.invert_mouse;
