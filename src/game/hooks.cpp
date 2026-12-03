@@ -411,6 +411,13 @@ bool AnimEventFirstScan(X86Context& ctx, uint8_t*) { return game::AnimEventFirst
 // [[hook]] 0xDDA3F, a mounted gun's firing kick; true goes past it to 0xDDC23. 0xDDB92: the oscillator's step in XMM3
 bool MountedKick(X86Context& ctx, uint8_t*) { return game::MountedKickSkip(ctx); }
 void MountedKickStep(X86Context& ctx, uint8_t*) { game::MountedKickStep(ctx, ctx.xmm[3].f[0]); }
+// [[hook]] 0xDDBCD, the fire button's release test (fire held in BL, 0 here); true keeps it held this frame: BL 1
+// for the store at 0xDDC23
+bool HoldFireRelease(X86Context& ctx, uint8_t*) {
+    if (!game::HoldFireRelease(ctx.esi, {0x255740, 0x25574C})) return false;
+    ctx.ebx = (ctx.ebx & ~0xFFu) | 1;
+    return true;
+}
 // [[hook]]s after keep = 1 - drag in the particle updates: 0xA7F16 (keep XMM7, seconds XMM3), 0xABD70 (XMM1, XMM0)
 void ParticleDragTimed(X86Context& ctx, uint8_t*) { game::ParticleDrag(ctx.xmm[7].f[0], ctx.xmm[3].f[0]); }
 void ParticleDragPooled(X86Context& ctx, uint8_t*) { game::ParticleDrag(ctx.xmm[1].f[0], ctx.xmm[0].f[0]); }

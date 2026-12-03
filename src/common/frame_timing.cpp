@@ -271,6 +271,44 @@ void MountedKickStep(X86Context& ctx, float step) {
     if (c != kicks.end()) ctx.xmm[0].f[0] = step * c->second.run;
 }
 
+namespace {
+constexpr uint32_t kPlayerScript = 0x220, kFireFlags = 0xD4E;
+constexpr uint8_t kFireWasHeld = 0x08;
+constexpr uint16_t kMountedShot = 0x18;
+// the queue's 16 lists by handler priority (head, tail), then what a drain left over: entries hold the target at +0,
+// the next entry at +8 and the message at +0x10
+bool Queued(uint32_t target, uint16_t message, const ScriptQueue& queue) {
+    auto in_chain = [&](uint32_t entry) {
+        for (int n = 0; entry && n < 1024; n++, entry = kernel::R32(entry + 8))
+            if (kernel::R32(entry) == target && kernel::G<uint16_t>(entry + 0x10) == message) return true;
+        return false;
+    };
+    uint32_t lists = kernel::R32(queue.lists);
+    for (uint32_t i = 0; lists && i < 16; i++)
+        if (in_chain(kernel::R32(lists + i * 8))) return true;
+    return in_chain(kernel::R32(queue.rest));
+}
+thread_local std::unordered_map<uint32_t, int64_t> held_releases;  // by player: the script run the hold began in
+}
+
+bool HoldFireRelease(uint32_t player, const ScriptQueue& queue) {
+    if (!posts_on || !(kernel::G<uint8_t>(player + kFireFlags) & kFireWasHeld)) {
+        held_releases.erase(player);
+        return false;
+    }
+    uint32_t script = kernel::R32(player + kPlayerScript);
+    if (!script || !Queued(script, kMountedShot, queue)) {
+        held_releases.erase(player);
+        return false;
+    }
+    auto [it, fresh] = held_releases.try_emplace(player, script_frames);
+    if (script_frames - it->second >= 2) {  // a drain should have taken it: never hold the release longer
+        held_releases.erase(it);
+        return false;
+    }
+    return true;
+}
+
 bool MuzzlePuffFrame(uint32_t weapon) {
     static const bool off = std::getenv("MOHRS_PUFF_EVERY_FRAME") != nullptr;  // test runs: the old behavior
     if (off || (!Opt().unlocked_fps && !Opt().fps60)) return true;

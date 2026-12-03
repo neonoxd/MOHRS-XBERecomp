@@ -506,6 +506,14 @@ call = "MountedKickSeatStep"
 at = 0xD77BC
 call = "MountedKickStep"
 
+# A mounted gun's shot queues message 0x18 to the player's script and the fire button's release posts 0x95 at once;
+# with one script drain per console frame the release could come first and the gun's view shake never end
+# (docs/frame-timing.md): keep the button held while a 0x18 is still queued.
+[[hook]]
+at = 0xD77F7
+call = "HoldFireRelease"
+on_true = 0xD7848
+
 # Particle velocity damping (docs/frame-timing.md): keep = 1 - drag is applied once per frame in both particle
 # updates; raise it to the frame's console frames right after it is computed.
 [[hook]]

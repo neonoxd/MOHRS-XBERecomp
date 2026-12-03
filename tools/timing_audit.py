@@ -148,6 +148,25 @@ def audit_kick(image, config, block, end, steps):
     print(f"{image}: the mounted gun kick block and its {len(steps)} oscillator steps verified")
 
 
+def audit_release(image, config, test, store, shot, drain, lists, rest):
+    # the fire button's release test in the player update (HoldFireRelease jumps to the fire-held store), the mounted
+    # gun shot's queued 0x18 (push 0; push 0; push 0x18; call [eax+0x7c]) and the queue's globals in its drain
+    base, data, _ = load(str(ROOT / "assets/xbe" / image))
+    text = (ROOT / "config" / config).read_text()
+    code = {"default.xbe": ("f6864e0d000008", "8a964e0d0000c0e303"), "moh3rdc.xbe": ("a808", "8a44240f8a8e4e0d0000")}
+    assert data[test - base:test - base + len(code[image][0]) // 2] == bytes.fromhex(code[image][0]), \
+        f"{image}: release test at {test:X}"
+    assert data[store - base:store - base + len(code[image][1]) // 2] == bytes.fromhex(code[image][1]), \
+        f"{image}: fire-held store at {store:X}"
+    assert f'at = 0x{test:X}\ncall = "HoldFireRelease"\non_true = 0x{store:X}' in text, f"{image}: HoldFireRelease hook"
+    post = bytes.fromhex("6a006a006a18ff507c")
+    assert data[shot - base:shot - base + len(post)] == post, f"{image}: mounted shot's 0x18 at {shot:X}"
+    body = data[drain - base:drain - base + 0x180]
+    for address in (lists, rest):
+        assert struct.pack("<I", address) in body, f"{image}: queue global {address:X} not in the drain"
+    print(f"{image}: the fire release hold, the mounted shot's post and the queue globals verified")
+
+
 def audit_refire(image, config, update, timer, add):
     # a weapon's state update (thiscall (time, flag), ret 8; push ebp; mov ebp,esp; ...; mov esi,ecx; mov cl,[esi+flags]),
     # overridden for its time; in the fire routine, cvtsi2ss xmm0,ecx then addss xmm0,[esi+timer], where RefireTime hooks
@@ -245,6 +264,8 @@ if __name__ == "__main__":
     audit_kick("moh3rdc.xbe", "coop.toml", 0xD75F5, 0xD7848,
                [(0xD774D, "MountedKickSeatStep", "f30f10867c0e0000"), (0xD77BC, "MountedKickStep", "0f28c2")])
     audit_shake("moh3rdc.xbe", 0xCB440, 0xD90, (0xD614C, 0xD8A19), 0xCB789)
+    audit_release("default.xbe", "game.toml", 0xDDBCD, 0xDDC23, 0x15088D, 0x48470, 0x255740, 0x25574C)
+    audit_release("moh3rdc.xbe", "coop.toml", 0xD77F7, 0xD7848, 0x149C5D, 0x4B5C0, 0x24D96C, 0x24D978)
     audit("default.xbe", "game.toml", 0x13A90, [
         (0x13AAF, "FrameWaitEax", "83f802"), (0x13ACA, "FrameWaitEcx", "83f902"),
         (0xA4C32, "MissionTicks", "506a00"), (0xA4CEC, "MenuTicks", "50"),

@@ -243,6 +243,25 @@ every frame (+-0.02 twitch), faster it ramps and the additions pile up into a vi
 block between console frames and `MountedKickStep` gives the oscillator exactly two ticks per console frame (fewer
 would miss a flip and let the seat drift). `MOHRS_SHAKE_EVERY_FRAME`.
 
+### Mounted gun shake after a release
+
+| | default.xbe | moh3rdc.xbe |
+|---|---|---|
+| Mounted gun shot, queues 0x18 to the player's script | `0x1506C0` (post at `0x150891`) | `0x149A90` (`0x149C61`) |
+| Player update: release test, posts 0x95 | `0xDDBCD` (post `0xDDBEC`) | `0xD77F7` (post `0xD7811`) |
+| Fire-held store (player `+0xD4E` bit 3) | `0xDDC23` (from BL) | `0xD7848` (from `[esp+0xF]`) |
+| Message queue: lists pointer, left-over chain | `0x255740`, `0x25574C` | `0x24D96C`, `0x24D978` |
+
+A mounted gun's shot sends message 0x18 to its player's script through the queue (player vtable `+0x7C`,
+`0xD5C80`), so the script handles it at the next drain. The fire button's release (0x95) goes in at once. In the
+player script the firing state (0x12) handles 0x95: it stops the view shake (native 0x138) and goes back to the
+mounted state (0x11). The mounted state's 0x18 handler (reached from 0x12 too) starts the shake in slot `+0xD58`
+(native 0x137, `0xD6680`) with no end. On the console the queue drains every frame, between a shot and a release.
+With one drain per console frame a release could come first: the late 0x18 then started the shake in 0x11, and it
+stayed until the next burst's release. `HoldFireRelease` keeps the button held (the fire-held bit stays set, no
+0x95) while the player's script still has a queued 0x18, for at most two script runs. Off with the script frame
+(`MOHRS_SCRIPT_EVERY_FRAME`, or 30 FPS).
+
 ### Entity manager minimum step
 
 The entity manager (`0xFAB00`) steps physics in steps of at most one tick, but a first step under 1/64 tick

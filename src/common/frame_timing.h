@@ -77,6 +77,18 @@ bool ShakeFrame(X86Context& ctx);
 // frames of that player; MountedKickStep, after the oscillator's step * time, sets XMM0 to step * the run's time.
 bool MountedKickSkip(const X86Context& ctx);
 void MountedKickStep(X86Context& ctx, float step);
+// A mounted gun's shot (default 0x1506C0, co-op 0x149A90) sends its player's script message 0x18 through the queue
+// (player vtable +0x7C, 0xD5C80); the player update posts the fire button's release, 0x95, to it at once (default
+// 0xDDBEC, co-op 0xD7811). The script's firing state (0x12) handles 0x95: it stops the view shake and goes back to
+// the mounted state (0x11), whose 0x18 handler starts the shake (native 0x137) with no end. With one drain per console
+// frame a release can come before the last shot's 0x18 is handled, and the shake then stays until the next burst.
+// HoldFireRelease, at the release test of the player update (player +0xD4E bit 3, fire held last frame), is true
+// while that player's script still has a queued 0x18: the caller keeps the button held for this frame. The hold ends
+// after two script runs whatever the queue holds. The queue: a pointer to its 16 lists, the head of what a drain left.
+struct ScriptQueue {
+    uint32_t lists, rest;
+};
+bool HoldFireRelease(uint32_t player, const ScriptQueue& queue);
 // Particle velocity damping (docs/frame-timing.md): both particle updates (default 0xA7ED0 / 0xABD10, co-op 0x9C110 /
 // 0xA0690) compute keep = 1 - drag once and apply v = v * keep + acceleration * seconds to every particle each frame,
 // so more frames damp harder and particles barely leave their emitter. Raises keep to the frame's console frames

@@ -362,6 +362,13 @@ bool AnimEventFirstScan(X86Context& ctx, uint8_t*) { return game::AnimEventFirst
 bool MountedKick(X86Context& ctx, uint8_t*) { return game::MountedKickSkip(ctx); }
 void MountedKickSeatStep(X86Context& ctx, uint8_t*) { game::MountedKickStep(ctx, kernel::G<float>(ctx.esi + 0xE7C)); }
 void MountedKickStep(X86Context& ctx, uint8_t*) { game::MountedKickStep(ctx, ctx.xmm[2].f[0]); }
+// [[hook]] 0xD77F7, the fire button's release test (fire held in the byte at [esp+0xF], 0 here); true keeps it held
+// this frame: the byte 1 for the store at 0xD7848
+bool HoldFireRelease(X86Context& ctx, uint8_t*) {
+    if (!game::HoldFireRelease(ctx.esi, {0x24D96C, 0x24D978})) return false;
+    kernel::G<uint8_t>(ctx.esp + 0xF) = 1;
+    return true;
+}
 // [[hook]]s after keep = 1 - drag in the particle updates: 0x9C156 (keep XMM7, seconds XMM3), 0xA06E0 (XMM1, XMM0)
 void ParticleDragTimed(X86Context& ctx, uint8_t*) { game::ParticleDrag(ctx.xmm[7].f[0], ctx.xmm[3].f[0]); }
 void ParticleDragPooled(X86Context& ctx, uint8_t*) { game::ParticleDrag(ctx.xmm[1].f[0], ctx.xmm[0].f[0]); }
