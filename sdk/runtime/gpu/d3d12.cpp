@@ -2637,6 +2637,10 @@ void D3D12Backend::CaptureDraw(const State& s, uint32_t prim, uint32_t count, co
             c.pc[0][2], c.pc[0][3]);
     fprintf(cap_, " atest %u %X %02X zfmt %X", SimpleState(s, kMAlphaTestEnable), SimpleState(s, kMAlphaFunc),
             SimpleState(s, kMAlphaRef) & 0xFF, s.zs.header ? (s.zs.format >> 8) & 0xFF : 0);
+    if (s.rs[kRsFogEnable]) {
+        fprintf(cap_, " fog %u %.3f %.3f %.3f color %08X", s.rs[kRsFogTableMode], c.fog[0], c.fog[1], c.fog[2],
+                s.rs[kRsFogColor]);
+    }
     for (int i = 0; i < 4; i++) {
         const auto& t = s.tss[size_t(i)];
         if (t[kTssAlphaKill] || t[kTssColorKeyOp]) {
@@ -2652,16 +2656,16 @@ void D3D12Backend::EndDrawCapture(const State& s, const Assembled& a, uint32_t c
     fputc('\n', cap_);
 }
 
-// each shader once, as translated
+// each draw names its shaders; each shader is written once, as translated
 void D3D12Backend::CaptureShader(const char* kind, uint64_t key, const std::string& src) {
-    if (!cap_sh_.insert(key).second) return;
     char name[48];
     snprintf(name, sizeof(name), "%s_%016llX.hlsl", kind, (unsigned long long)key);
+    fprintf(cap_, "     %s\n", name);
+    if (!cap_sh_.insert(key).second) return;
     if (FILE* f = _wfopen((cap_dir_ / name).c_str(), L"w")) {
         fwrite(src.data(), 1, src.size(), f);
         fclose(f);
     }
-    fprintf(cap_, "     %s\n", name);
 }
 
 void D3D12Backend::CaptureShaders(const State& s, const Assembled& a, const DrawShaders& sh, const PixelKey& pk) {

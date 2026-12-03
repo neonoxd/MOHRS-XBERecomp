@@ -33,6 +33,8 @@ param(
     [switch]$Sound,
     # play cutscenes (skipped otherwise)
     [switch]$Cutscenes,
+    # more settings.toml lines, separated by ";" (for example "ps2_dust = true")
+    [string]$Settings = "",
     # copy the release folder's profiles (hdd\E\UDATA) in: the game then boots to its menus, ignoring -Level
     [switch]$Profiles
 )
@@ -81,6 +83,7 @@ fov = $Fov
 skip_intros = true
 skip_cutscenes = $(if ($Cutscenes) { 'false' } else { 'true' })
 "@ | Set-Content -LiteralPath (Join-Path $dir 'settings.toml') -Encoding ascii
+if ($Settings) { ($Settings -split ';' | ForEach-Object { $_.Trim() }) | Add-Content -LiteralPath (Join-Path $dir 'settings.toml') -Encoding ascii }
 $oldLevel = $env:MOHRS_START_LEVEL
 $oldTiming = $env:MOHRS_TIMING
 $oldPerf = $env:XBE_PERF
