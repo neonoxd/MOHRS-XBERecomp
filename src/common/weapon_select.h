@@ -26,21 +26,23 @@ struct WeaponLayout {
     uint32_t holder, ring;           // player
     uint32_t id, type, count_a, count_b;  // weapon
     uint32_t next_weapon_return;     // the NextWeapon native's return address from the select
-    uint32_t fov;                    // player: the zoom field, half the view's FoV in degrees (docs/input.md)
     uint32_t script;                 // player: its script object, which the switch message is posted to
     uint32_t running_script;         // global: the script object whose code runs
     uint32_t switch_start, draw;     // natives the player's script calls first in a switch, and drawing a weapon
 };
 inline constexpr WeaponLayout kDefaultWeapons{0x270108, 0x271188, 0xE6C, 0xE70, 0x2F8,  0x310,   0x2FC,  0x2FE,
-                                              0x33D09,  0xE30,    0x220, 0x2557C0, 0x2E6B0, 0x30590};
+                                              0x33D09,  0x220,    0x2557C0, 0x2E6B0, 0x30590};
 inline constexpr WeaponLayout kCoopWeapons{0x265278, 0x266618, 0xF4C, 0xF50, 0x308,   0x320,   0x30C,  0x30E,
-                                           0x332F9,  0xF10,    0x220, 0x24D9E8, 0x2DC40, 0x2F620};
+                                           0x332F9,  0x220,    0x24D9E8, 0x2DC40, 0x2F620};
 
 // after the input manager's action query (thiscall (player index, action), ret 8; 0xB83E0 / 0xACC80), with its
 // arguments: a weapon key reads as a switch press for KBM's player when its group has another usable weapon
 void WeaponSwitchQuery(X86Context& ctx, uint32_t index, uint32_t action, const WeaponLayout& layout);
-// each on-foot look update (the mouse look hook, esi the player): for KBM's player, whether a sniper (WeaponType 4)
-// is out and zoomed in, so the wheel zooms rather than steps the weapon
+// each on-foot look update (the mouse look hook, esi the player): for KBM's player, whether it looks through a scope,
+// so the wheel zooms rather than steps the weapon. The player update's own test (default.xbe 0xDB923, co-op 0xD5018)
+// sends the zoom action (0x84) to the scope when +0xD46 bit 1 (aiming a scoped weapon, holder +0x37C == 3; set by
+// default.xbe 0xD7810) or +0xD44 bit 7 (a scope the level's script puts up, default.xbe native 0x3A100) is set. The zoom itself can't tell:
+// the scope's zoom (+0xE34, co-op +0xF14) goes from 5 out to 35, the hip's FoV.
 void WeaponScope(uint32_t player, const WeaponLayout& layout);
 // before the weapon select: the switch a weapon key started goes to that weapon
 void WeaponSelect(X86Context& ctx, const WeaponLayout& layout);

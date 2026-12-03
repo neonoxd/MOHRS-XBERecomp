@@ -230,17 +230,23 @@ int main() {
     Check(Scroll(1) == Id(Colt) && Scroll(-1) == Id(Grenades), "no current holder: first or last");
     Holding(Garand);
 
-    // the scope: a sniper out and zoomed in
-    G<uint32_t>(Weapon(Garand) + L.type) = 4;
-    G<float>(kPlayer + L.fov) = 35.0f;
+    // the scope: the player update's own test, not the zoom (a scope zoomed all the way out is at the hip's 35)
+    G<float>(kPlayer + 0xE30) = 35.0f;
     game::WeaponScope(kPlayer, L);
-    Check(scoped == 0, "a sniper from the hip: not scoped");
-    G<float>(kPlayer + L.fov) = 10.0f;
+    Check(scoped == 0, "from the hip: not scoped");
+    G<uint8_t>(kPlayer + 0xD46) |= 2;
     game::WeaponScope(kPlayer, L);
-    Check(scoped == 1, "a sniper zoomed in: scoped");
-    G<uint32_t>(Weapon(Garand) + L.type) = 3;
+    Check(scoped == 1, "a scope zoomed all the way out: scoped");
+    G<float>(kPlayer + 0xE30) = 10.0f;
     game::WeaponScope(kPlayer, L);
-    Check(scoped == 0, "another weapon zoomed in: not scoped");
+    Check(scoped == 1, "a scope zoomed in: scoped");
+    G<uint8_t>(kPlayer + 0xD46) &= ~2;
+    game::WeaponScope(kPlayer, L);
+    Check(scoped == 0, "the scope put down: not scoped");
+    G<uint8_t>(kPlayer + 0xD44) |= 0x80;
+    game::WeaponScope(kPlayer, L);
+    Check(scoped == 1, "a scope the script put up: scoped");
+    G<uint8_t>(kPlayer + 0xD44) &= ~0x80;
     scoped = -1;
     game::WeaponScope(kPlayer + 0x4000, L);
     Check(scoped == -1, "another player's look update says nothing");

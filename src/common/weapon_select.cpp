@@ -20,13 +20,15 @@ constexpr uint32_t kHeldWeapon = 0x2BC, kNextHolder = 0x2B4, kHolderFlags = 0x3C
 constexpr uint8_t kHolderHas = 4;
 constexpr uint32_t kCountedType = 7;
 constexpr uint32_t kPistol = 1, kLastFirearm = 5;
-constexpr uint32_t kSniper = 4;
 constexpr int kAnyGroup = 0;
-constexpr float kHipFov = 35.0f;  // the player's zoom field from the hip (src/common/mouse_look.cpp)
 // bit 0: on a gun, whose weapon is the current one (0xD6560 / 0xCB2A0); 0x10 is only the way onto it (set at
 // 0xD9056, swapped for bit 0 at 0xDC3F8)
 constexpr uint32_t kStateFlags = 0xD46;
 constexpr uint8_t kMounted = 1;
+// looking through a scope, as the player update tests it before reading the zoom action (weapon_select.h)
+constexpr uint8_t kScoped = 2;  // +0xD46: aiming a scoped weapon
+constexpr uint32_t kScriptFlags = 0xD44;
+constexpr uint8_t kScriptScope = 0x80;  // +0xD44: a scope the script put up
 constexpr uint32_t kMaxHolders = 32;
 // The script holsters before it calls NextWeapon; a switch it never finishes leaves the request unused.
 constexpr uint64_t kSwitchMs = 2000;
@@ -191,10 +193,8 @@ void WeaponScope(uint32_t player, const WeaponLayout& l) {
     uint32_t index = 0;
     while (index < count && R32(l.players + index * 4) != player) index++;
     if (index == count || KeyboardPlayer(index, l) != player) return;
-    uint32_t current = R32(player + l.holder);
-    uint32_t weapon = Pointer(current) ? Weapon(current) : 0;
-    bool sniper = Pointer(weapon) && R32(weapon + l.type) == kSniper;
-    input::SetScoped(sniper && G<float>(player + l.fov) < kHipFov - 0.5f);
+    bool scope = G<uint8_t>(player + kStateFlags) & kScoped;
+    input::SetScoped(scope || (G<uint8_t>(player + kScriptFlags) & kScriptScope));
 }
 
 void WeaponSelect(X86Context& ctx, const WeaponLayout& l) {

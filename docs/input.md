@@ -91,11 +91,21 @@ the group is out, the next one after it, wrapping; a group with nothing else usa
 
 `next_weapon` (wheel down) and `prev_weapon` (wheel up) step through every usable weapon in that order, wrapping, one
 step per wheel notch (counted from raw input, so a quick scroll takes several steps). The wheel is also sniper zoom
-(dpad up and down): it zooms only while KBM's player looks through a scope, a sniper (WeaponType 4) out with the zoom
-field (`+0xE30`, co-op `+0xF10`) below the hip's 35, and steps the weapon otherwise. The mouse look hook publishes
-that state each on-foot look update (`WeaponScope`); notches while scoped or outside play are dropped. Other keys
-bound to the zoom or the steps always act. The switch stays the
-game's own, holster and draw included:
+(dpad up and down): it zooms only while KBM's player looks through a scope and steps the weapon otherwise. The mouse
+look hook publishes that state each on-foot look update (`WeaponScope`); notches while scoped or outside play are
+dropped. Other keys bound to the zoom or the steps always act.
+
+The scope test is the player update's own, the one that sends the zoom action (`0x84`) to the scope: player
+`+0xD46` bit 1 (aiming a weapon whose holder has `+0x37C` 3, set by default.xbe `0xD7810`) or `+0xD44` bit 7 (a
+scope the level's script puts up, default.xbe native `0x3A100`). The zoom field can't tell: the scope's zoom
+(`+0xE34`, co-op `+0xF14`) is clamped to 5..35 and fully zoomed out equals the hip's 35.
+
+| Scope | default.xbe | moh3rdc.xbe |
+|---|---:|---:|
+| Scope test, then zoom action `0x84` | `0xDB923`, `0xDB9E6` | `0xD5018`, `0xD5174` |
+| Scope zoom clamp (min, max) | `0x1E8F18` 5, `0x1E8F1C` 35 | `0x1DA7AC` 5, `0x1E1ADC` 35 |
+
+The switch stays the game's own, holster and draw included:
 
 | Role | default.xbe | moh3rdc.xbe |
 |---|---:|---:|
