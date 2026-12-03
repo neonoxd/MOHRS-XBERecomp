@@ -95,7 +95,7 @@ times. The PS2 draws them with fog off (`FGE` 0 in the dump).
 | Its return address | `0xB2768` | `0xA7112` |
 | `D3D_RenderState` | `0x1CC630` | `0x1C5A30` |
 
-With PS2 Dust on (PC Options > Picture, `ps2_dust` in `settings.toml`, off by default), `Ps2DustParticle`
+With PS2 Dust on (PC Options > Picture, `ps2_dust` in `settings.toml`, on by default), `Ps2DustParticle`
 (`src/common/dust_cull.cpp`), which overrides that last call, sets the threshold to 0 and rewrites the spin terms to
 spin min * 2pi and (spin max - spin min) * 2pi, reading the definition through `this` (`[[[ebx+0x140]+8]+8]`, each
 field's value at `+8` of the object it points to). Called from the volume, the call is entered with the stack 0x40

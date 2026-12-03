@@ -1,6 +1,6 @@
 #pragma once
 // The dust volume (0xB1110, co-op 0xA5A90) is the Xbox's CPU version of the PS2's VU1 particle programs. Its dust
-// differs from the PS2's in three ways, which PS2 Dust (PC Options > Picture, setting ps2_dust, off by default)
+// differs from the PS2's in three ways, which PS2 Dust (PC Options > Picture, setting ps2_dust, on by default)
 // takes back:
 // - it draws a particle when its alpha, packed into 0-255, is above a threshold kept on its stack: 5, or 3 when the
 //   definition's largest alpha is under 7. The PS2 draws every particle. The dust is made of many faint particles
