@@ -95,6 +95,17 @@ null pointer and crashes. The model's deactivation gives all four back (the coll
 and the mesh's bounds (`+0xC0`) when there are none. The soldier draw ends with its shadow (`+0xFCC`, vtable `+4`,
 `0xB5E20`), which copies the shape the model's vtable `+0x44` gives for 3 (`0xE4210`: `+0x118`; 0 gives `+0x11C`).
 
+The shape pool is shared with the level's objects (vtable `0x1E86F8`, two shapes each; the spawns `0x4EEC0`,
+`0x4F380`, `0x4FE10`, `0x50170`, `0x509E0`, `0x50C0C` test the take for none). The soldier model's start (`0xE8CE0`)
+and `0xCD680` take theirs through `0x4EAB0` and write to them without a test, so a soldier spawned with fewer than two
+shapes left crashes. Spawned objects are also kept on a list of 50 at `0x25EBA0` (count `+0xC`): when a spawn finds
+no room, `0xEADB0` removes the oldest unlocked one (`0x4ED70`: message `0x2B` to its script, then its delete) and
+tries again.
+
+The script objects (`0x30` bytes) come from one fixed pool per level, made by `0x4C350` at `0x25E890` (number `+8`,
+taken `+0xC`, 228 objects). The script start takes one (`0x4BF70`), the destroy gives it back (`0x4C010`,
+`0x4BFA0`) together with its data block.
+
 A soldier's parts are objects (vtable `0x1F2CE0`) from one pool of 150 for the whole level, made by `0x152370` (co-op
 `0x14B710`) at factory `0x2705F0` / `0x265770` `+0x10`: its attached objects (`+0xB54`-`+0xB60`), its part meshes
 (the parts' objects, `+0xB70` + 0x60 each) and the object at `+0x1040`. A living soldier holds about 4. The allocation
@@ -161,6 +172,11 @@ and freed as in the game.
   object that is a part in use with a script and is not in the world, so the bodies don't fill the level's script
   data pool. A weapon still in the world keeps its script. After a quick load the bodies found again have theirs
   destroyed too (a save from before this held them).
+- Each body holds one shape (`+0x118`) of the level's 450 (`0x25EB4C`, co-op `0x256D7C`: number `+8`, taken
+  `+0xC`). The oldest bodies are freed while fewer would be left than two for each soldier the level allows (15 when
+  unset) plus 16 for the level's own objects: when one more is kept (counting the `+0x110` it gives back) and at
+  each pass (the level's objects may have taken some). A body is not kept when there are still too few with no
+  bodies left to free. A pool with no number set has no such limit.
 - A body keeps its parts, so it is still drawn whole. Its parts are the part pool's slots in use that the model's
   words point into, each counted once. The parts all bodies hold never number more than the slots added to the part
   pool (the pool's number less 150), so the level's soldiers find the game's 150. A body with more parts than that is
@@ -186,7 +202,8 @@ cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc -Isdk/r
 Covers the pool count, the setting off, a living soldier with no team left to the game, the fade, the model staying in the world until its record goes and then
 outliving it out of the world with the body brain, the body's AI controller off the watch list, its collision objects
 and first shape freed and the shadow's shape kept, its weapons' scripts destroyed (not a weapon in the world, not a
-living soldier's, and again after a quick load), the bodies drawn from
+living soldier's, and again after a quick load), the shape pool's reserve (a body kept down to it, the pass
+freeing the oldest when the level takes shapes, no body kept below it, no limit without a pool number), the bodies drawn from
 the world's draw only, the oldest body freed past the spares (registers put back), no spares, the shutdown, turning
 the setting off, finding the bodies in the pool after a quick load, the bodies' parts kept within the part pool's added
 slots, and the bodies of a save whose part pool has the game's count freed after its load. `MOHRS_CORPSE_TRACE=1` ([debugging.md](debugging.md)) logs soldier record destroys and

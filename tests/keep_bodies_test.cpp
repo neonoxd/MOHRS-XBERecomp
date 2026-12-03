@@ -130,6 +130,16 @@ void Level(int32_t limit) {
     shapes.clear();
     scripts.clear();
 }
+// a shape given back to the level's shape pool (taken at +0xC)
+void ShapeBack() {
+    if (R32(L.shape_pool + 0xC)) G<uint32_t>(L.shape_pool + 0xC) -= 1;
+}
+// the shape pool made with `number`, `left` of them free
+void Shapes(uint32_t number, uint32_t left) {
+    G<uint32_t>(L.shape_pool + 8) = number;
+    G<uint32_t>(L.shape_pool + 0xC) = number - left;
+}
+uint32_t ShapesLeft() { return R32(L.shape_pool + 8) - R32(L.shape_pool + 0xC); }
 // soldier i's part k with a weapon script at +0x140
 uint32_t Weapon(int i, uint32_t k) {
     uint32_t part = R32(Model(i) + 0xB54 + k * 4);
@@ -173,8 +183,13 @@ uint32_t CallGuest(X86Context& ctx, uint32_t fn, const uint32_t* args, size_t co
     } else if (fn == L.free_shape) {
         Check(count == 1, "the shape's free takes the shape");
         shapes.push_back(args[0]);
+        ShapeBack();
     } else if (fn == kDeactivate) {
         deactivated.push_back(ctx.ecx);
+        if (R32(ctx.ecx + 0x118)) {  // the deactivation gives the shapes back
+            G<uint32_t>(ctx.ecx + 0x118) = 0;
+            ShapeBack();
+        }
     } else if (fn == L.part_script) {
         Check(count == 0 && R32(ctx.ecx + 0x140), "the part's script release takes a part with a script");
         scripts.push_back(ctx.ecx);
@@ -359,6 +374,38 @@ int main() {
     game::KeepBodiesPass(ctx, L);
     Check(scripts.size() == 1 && scripts[0] == gun, "after a load the bodies' weapons' scripts are released");
 
+    // the shape pool keeps two for each soldier the level allows and the margin: limit 4, so 24 kept back
+    {
+        Level(4);
+        uint32_t reserve = 2 * 4 + game::kShapeMargin;
+        Shapes(100, reserve + 1);
+        Spawn(0);
+        Die(0);
+        ctx.esi = Record(0);
+        Check(game::KeepBodyModel(ctx, L) && ShapesLeft() == reserve + 2, "a body is kept while shapes are left");
+        G<uint32_t>(L.shape_pool + 0xC) += 4;  // the level's own objects take some
+        game::KeepBodiesPass(ctx, L);
+        Check(freed.size() == 1 && freed[0] == Model(0) && ShapesLeft() == reserve - 1,
+              "the pass frees the oldest body for the level's shapes, until none is left");
+        Spawn(1);
+        Die(1);
+        ctx.esi = Record(1);
+        Check(game::KeepBodyModel(ctx, L) && ShapesLeft() == reserve, "kept when giving back one reaches the reserve");
+        game::KeepBodiesPass(ctx, L);
+        Check(freed.size() == 1, "the pass leaves the bodies alone at the reserve");
+        Spawn(2);
+        Die(2);
+        G<uint32_t>(L.shape_pool + 0xC) += 3;  // reserve - 3 left; freeing body 1 gives 1, keeping body 2 1
+        ctx.esi = Record(2);
+        Check(!game::KeepBodyModel(ctx, L) && freed.size() == 2 && freed[1] == Model(1),
+              "too few shapes even with the oldest freed: the body goes as in the game");
+        Shapes(0, 0);  // a pool not made: no limit
+        Spawn(3);
+        Die(3);
+        ctx.esi = Record(3);
+        Check(game::KeepBodyModel(ctx, L), "no shape pool number: kept");
+    }
+
     // no spares (the larger pool could not be had): the game's way
     Level(4);
     G<uint32_t>(L.model_pool) = 4;
@@ -434,5 +481,6 @@ int main() {
     Check(drawn.empty(), "and not drawn");
 
     std::puts("keep bodies: living soldiers with no team left alone, fade off, kept past its record out of the world and drawn, off the watch list, collision "
-              "freed, weapon scripts released, spares and added part slots never exceeded, shutdown, off and quick load");
+              "freed, weapon scripts released, spares, added part slots and the shape reserve never exceeded, shutdown, off and "
+              "quick load");
 }

@@ -32,6 +32,10 @@
 //   +0x140, its data from the level's fixed script pool, 0x4C6F0) are destroyed as the part's free would: kept, they
 //   filled the pool and a spawn's weapon got no data block (crash at 0x49F4A). A weapon still in the world keeps its
 //   script: its collision handler (0xEF6B0) reads it without a test.
+// - each body keeps one shape (+0x118) of the level's 450, which the level's objects share; a soldier model's start
+//   (0xE8CE0) takes two and writes to them without a test. The oldest bodies are freed while fewer than two for each
+//   soldier the level allows plus kShapeMargin would be left, both when one more is kept and at each pass, and a
+//   body is not kept when that is still too few.
 // The soldier model pool is made larger by a number of spare models when the level's objects start (0xCB5E0 makes it
 // with the level's soldier limit), so live soldiers always find a model. The bodies are kept here, oldest first, never
 // more than the spare models: the oldest is freed before one more is kept. All are freed when the level shuts down.
@@ -64,16 +68,20 @@ struct BodyLayout {
                             // the model pool, the object at slot +0x10
     uint32_t part_count;    // the game's number of objects in it
     uint32_t part_script;   // fastcall part: destroys the part's script (+0x140) and clears it, as the part's free
+    uint32_t shape_pool;    // the level's shape pool (0x50-byte shapes): number +8, taken +0xC
 };
 // the part pool's slots added for each spare model
 inline constexpr uint32_t kPartsPerBody = 4;
+// shapes left free besides two for each soldier the level allows: a soldier model's start takes two and writes to
+// them without a test, and the level's own objects take theirs from the same pool
+inline constexpr uint32_t kShapeMargin = 16;
 
 inline constexpr BodyLayout kDefaultBodies{0x25E9A0, 0x1E99A0, 0x270630, 0xFA3E0,  0x168,  0x270460, 0xCA7C0,
                                            0x270470, 128,      0x1FC7C0, 0x27D50, 0xD30,   0x4E570, 0x1E21A4,
-                                           0x270600, 150,      0x1500D0};
+                                           0x270600, 150,      0x1500D0, 0x25EB4C};
 inline constexpr BodyLayout kCoopBodies{0x256BD0, 0x1E25C0, 0x2657B0, 0xF2EB0,  0x160,  0x2655E0, 0xBF070,
                                         0x2655F0, 64,       0x1F56E8, 0x27420, 0xD20,   0x518D0, 0x1DB4C4,
-                                        0x265780, 150,      0x1494A0};
+                                        0x265780, 150,      0x1494A0, 0x256D7C};
 
 // after the model's fade starts (default.xbe 0xE57C0, moh3rdc.xbe 0xDD940: thiscall model, seconds): the fader at
 // +0xFB0 off again for a dead soldier's model
@@ -93,7 +101,8 @@ bool OnWatchList(uint32_t entry, const BodyLayout& layout);
 // a game object pool's creation (thiscall pool, size, count, flags): the count to make it with (the soldier models
 // and the part pool get room for the bodies)
 uint32_t ModelPoolCount(uint32_t pool, uint32_t count, const BodyLayout& layout);
-// at the deferred-delete pass's start: bodies found again after a quick load; all freed with the setting off
+// at the deferred-delete pass's start: bodies found again after a quick load; all freed with the setting off; the
+// oldest freed while the shape pool runs low
 void KeepBodiesPass(X86Context& ctx, const BodyLayout& layout);
 // at the level's shutdown, before the world and the pools go: every body freed, and none kept until it is over
 void BodiesShutdown(X86Context& ctx, const BodyLayout& layout, bool starting);

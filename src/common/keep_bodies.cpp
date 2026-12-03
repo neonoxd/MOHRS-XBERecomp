@@ -179,10 +179,42 @@ void FreeOldest(X86Context& ctx, const BodyLayout& l) {
     if (Body(kept.model, l)) FreeBody(ctx, kept.model, l);
 }
 
-// the bodies within the spare models and the part pool's added slots, the oldest freed first
-void Trim(X86Context& ctx, const BodyLayout& l, size_t models, uint32_t parts) {
-    while (!g_bodies.empty() && (g_bodies.size() + models > Spare(l) || g_parts + parts > SpareParts(l)))
+// The shapes left in the level's shape pool, or kNoShapeLimit for a pool not made (no number).
+constexpr uint32_t kNoShapeLimit = 0xFFFFFFFFu;
+uint32_t ShapesLeft(const BodyLayout& l) {
+    int32_t number = int32_t(R32(l.shape_pool + 8)), taken = int32_t(R32(l.shape_pool + 0xC));
+    if (number <= 0) return kNoShapeLimit;
+    return taken < number ? uint32_t(number - taken) : 0;
+}
+
+// two for each soldier the level allows (15 when unset), and the margin for the level's own objects
+uint32_t ShapeReserve(const BodyLayout& l) {
+    int32_t limit = int32_t(R32(l.limit));
+    if (limit <= 0) limit = 15;
+    return 2 * uint32_t(std::min(limit, 64)) + kShapeMargin;
+}
+
+// fewer shapes than the reserve would be left, with `back` more given back
+bool ShapesLow(const BodyLayout& l, uint32_t back) {
+    uint32_t left = ShapesLeft(l);
+    return left != kNoShapeLimit && left + back < ShapeReserve(l);
+}
+
+// The bodies within the spare models, the part pool's added slots and the shape pool's reserve (with `shapes` of
+// them about to be given back), the oldest freed first. A freed body gives its shape back at its deactivation.
+void Trim(X86Context& ctx, const BodyLayout& l, size_t models, uint32_t parts, uint32_t shapes) {
+    uint32_t for_shapes = 0;
+    while (!g_bodies.empty()) {
+        bool room = g_bodies.size() + models <= Spare(l) && g_parts + parts <= SpareParts(l);
+        bool low = ShapesLow(l, shapes);
+        if (room && !low) break;
+        if (room) for_shapes++;
         FreeOldest(ctx, l);
+    }
+    static uint32_t logged = 0;
+    if (for_shapes && logged++ < 8)
+        LOGR("keep bodies: %u bodies freed for the level's shapes (%u left, %u kept back)", for_shapes,
+             ShapesLeft(l), ShapeReserve(l));
 }
 
 // after a quick load: the bodies in the model pool, the dead soldier models in use with the body brain (a save from
@@ -200,7 +232,7 @@ void FindBodies(X86Context& ctx, const BodyLayout& l) {
         }
     }
     size_t found = g_bodies.size();
-    Trim(ctx, l, 0, 0);
+    Trim(ctx, l, 0, 0, 0);
     uint32_t scripts = 0;  // a save from before the weapons' scripts were released
     for (const Kept& kept : g_bodies) scripts += ReleaseWeaponScripts(ctx, kept.model, l);
     if (Opt().keep_bodies || found)
@@ -226,7 +258,9 @@ bool KeepBodyModel(X86Context& ctx, const BodyLayout& l) {
     uint32_t spare = Spare(l), parts = Parts(model, l), spare_parts = SpareParts(l);
     // a body may not hold the level's own parts: the next spawns would find none
     if (!spare || parts > spare_parts) return false;
-    Trim(ctx, l, 1, parts);
+    // kept, it gives back one of its two shapes (+0x110, FreeCollision) instead of both
+    Trim(ctx, l, 1, parts, 1);
+    if (ShapesLow(l, 1)) return false;
     G<uint32_t>(model + 0x120) = NewBodyBrain();  // its own brain goes with the record
     LeaveWatchList(ctx, model, l);
     ThisCall(ctx, l.leave_world, l.world, {model});  // as the record destroy does; drawn by DrawBodies from now on
@@ -275,6 +309,8 @@ void KeepBodiesPass(X86Context& ctx, const BodyLayout& l) {
     }
     if (!Opt().keep_bodies)
         while (!g_bodies.empty()) FreeOldest(ctx, l);
+    else
+        Trim(ctx, l, 0, 0, 0);  // the level's own objects may have taken shapes since
 }
 
 void BodiesShutdown(X86Context& ctx, const BodyLayout& l, bool starting) {
