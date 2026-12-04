@@ -149,6 +149,7 @@ caller. The lookup has 20 callers in default.xbe.
 | `XBE_MUTE` | no sound output |
 | `XBE_CAPTURE_DIR` | folder for F3 frame captures: `frame.txt` has a line per draw (targets, shaders, blend, depth, cull, alpha test enable / func / ref, depth format, fog table mode / start / end / density / color when fog is on, a stage's alpha kill and color key when set, textures, then the draw's shader files), the shaders as translated, each texture and each target as it was left |
 | `XBE_CAPTURE_DEPTH_TEX=<hex>,...` | in an F3 capture, the raw depth buffer before and after each draw whose stage 0 texture is listed (texture data address), as `NNNN_pre_z.bin` / `NNNN_post_z.bin`: width, height, then a uint32 per texel with the depth in the low 24 bits |
+| `XBE_CAPTURE_VERTS_TEX=<hex>,...` | in an F3 capture, for each draw whose stage 0 texture is listed, `frame.txt` also gets the draw's shader register count (`regs`), every non-zero vertex shader constant (`cN x y z w`, N as the Xbox numbers it, so the program's `c0`-`c3` are its first four) and every vertex (`v` then `rN` and its floats per input register). Draw lines also carry the final combiner constants (`fc`) |
 | `XBE_CAPTURE_SKIP_TEX=<hex>,...` | in an F3 capture, draws whose stage 0 texture is listed are not drawn |
 | `XBE_CAPTURE_UNDO_TEX=<hex>,...` | in an F3 capture, the depth buffer is put back after each draw whose stage 0 texture is listed, as it was before it (later draws test against the depth without it) |
 | `XBE_D3D12_DEBUG` | D3D12 debug layer |

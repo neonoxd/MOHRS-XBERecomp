@@ -2637,6 +2637,7 @@ void D3D12Backend::CaptureDraw(const State& s, uint32_t prim, uint32_t count, co
             c.pc[0][2], c.pc[0][3]);
     fprintf(cap_, " atest %u %X %02X zfmt %X", SimpleState(s, kMAlphaTestEnable), SimpleState(s, kMAlphaFunc),
             SimpleState(s, kMAlphaRef) & 0xFF, s.zs.header ? (s.zs.format >> 8) & 0xFF : 0);
+    if (s.ps) fprintf(cap_, " fc %08X %08X", SimpleState(s, kMPsFinalConstant0), SimpleState(s, kMPsFinalConstant1));
     if (s.rs[kRsFogEnable]) {
         fprintf(cap_, " fog %u %.3f %.3f %.3f color %08X", s.rs[kRsFogTableMode], c.fog[0], c.fog[1], c.fog[2],
                 s.rs[kRsFogColor]);
@@ -2650,9 +2651,57 @@ void D3D12Backend::CaptureDraw(const State& s, uint32_t prim, uint32_t count, co
     CaptureTextures(s, stages);
 }
 
-// small draws: their inputs and constants; then ends the draw's line
+bool CapListed(const char* var, const State& s);
+
+// small draws: their inputs and constants (every vertex of a draw whose stage 0 texture is in XBE_CAPTURE_VERTS_TEX);
+// then ends the draw's line
 void D3D12Backend::EndDrawCapture(const State& s, const Assembled& a, uint32_t count, const DrawConstants& c) {
-    if (count <= kQuadVertices) CaptureInputs(s, a, c);
+    if (count <= kQuadVertices) {
+        CaptureInputs(s, a, c);
+    } else if (CapListed("XBE_CAPTURE_VERTS_TEX", s)) {
+        // every vertex of the draw, one per line: its input registers' floats in order
+        uint32_t n = 0;
+        for (int r = 0; r < 16; r++) n += (a.regs >> r) & 1;
+        fprintf(cap_, "\n     regs %X", a.regs);
+        for (int r = 0; r < kVsConstants; r++) {
+            const auto& v = s.vsc[r];
+            if (v[0] || v[1] || v[2] || v[3]) {
+                fprintf(cap_, "\n     c%d %g %g %g %g", r - kVsConstantBias, v[0], v[1], v[2], v[3]);
+            }
+        }
+        for (size_t v = 0; n && v < a.vertices.size() / (n * 4); v++) {
+            fprintf(cap_, "\n     v");
+            for (uint32_t k = 0; k < n * 4; k++) fprintf(cap_, " %g", a.vertices[v * n * 4 + k]);
+        }
+        // the guest's own vertices: per register, floats, or a packed colour as hex
+        for (uint32_t v = 0; a.vertices.empty() && v < a.vertex_count; v++) {
+            fprintf(cap_, "\n     v");
+            for (int r = 0; r < 16; r++) {
+                if (!((a.regs >> r) & 1)) continue;
+                const VertexElement& e = a.elements[size_t(r)];
+                const VertexBuffer& b = a.buffers[e.buffer];
+                size_t at = size_t(v) * b.stride + e.offset;
+                if (!b.src || at + 4 > b.bytes) continue;
+                const uint8_t* p = b.src + at;
+                int floats = e.format == DXGI_FORMAT_R32G32B32A32_FLOAT ? 4
+                           : e.format == DXGI_FORMAT_R32G32B32_FLOAT    ? 3
+                           : e.format == DXGI_FORMAT_R32G32_FLOAT       ? 2
+                           : e.format == DXGI_FORMAT_R32_FLOAT          ? 1 : 0;
+                fprintf(cap_, " r%d", r);
+                if (floats && at + floats * 4 <= b.bytes) {
+                    for (int k = 0; k < floats; k++) {
+                        float f;
+                        std::memcpy(&f, p + k * 4, 4);
+                        fprintf(cap_, " %g", f);
+                    }
+                } else {
+                    uint32_t u;
+                    std::memcpy(&u, p, 4);
+                    fprintf(cap_, " #%08X", u);
+                }
+            }
+        }
+    }
     fputc('\n', cap_);
 }
 
