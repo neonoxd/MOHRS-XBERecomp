@@ -77,6 +77,12 @@ PS2 turns its dust in the rotating VU1 program beside `MOHParticle`, which gets 
 2pi * spin * t, with no life factor. The Xbox's dust therefore turns life times faster: 10.6 times in the 1_1 dock
 (life 10.59, spin -0.062 to 0.198).
 
+The texture's alpha counts twice as much on the PS2. Both versions hold the same bytes for the dust texture (the 1_1
+smoke puff, Xbox `864A3D80`, PS2 PSMT8 with a CT32 CLUT, alpha up to 224 on both). The PS2 modulates (`Av * At >> 7`)
+and blends (`(Cs - Cd) * As >> 7`) with 128 as 1, so 224 weighs 1.75; the Xbox's combiner multiplies the vertex alpha
+by the texture alpha with 255 as 1. The vertex alpha is already scaled by 255/128, so each Xbox quad is half as opaque
+as the PS2's. The colour is not affected: both modulate RGB with the texture's 0-255 values.
+
 The volume draws its quads in one immediate mode batch with fog on, so they are fogged like the level, by depth
 (linear from -25 to 55 there): at the dust's distance (depth 2 to 39 in the dock, 19 in the middle) about half of
 their colour goes to the fog colour, and a faint quad's difference from what is behind it shrinks by two to three
@@ -89,6 +95,8 @@ times. The PS2 draws them with fog off (`FGE` 0 in the dump).
 | Spin min term, from the loop's `esp` | `+0xB0` | `+0xB8` |
 | Spin range term, from the loop's `esp` | `+0x14C` | `+0x1C0` |
 | Alpha compared with the threshold | `0xB20AA` | `0xA6A4A` |
+| Particle colour (r, g, b, a floats, 0-255), from the loop's `esp` | `+0xC0` | `+0xC0` |
+| Call that writes it | `0xB4E20` | `0xA9800` |
 | Last call before the comparison | `0xB4FA0` | `0xA9980` |
 | Its return address | `0xB204A` | `0xA69EA` |
 | Call that ends the batch (runs `D3DDevice_End`) | `0x17E880` | `0x177C50` |
@@ -100,6 +108,8 @@ With PS2 Dust on (PC Options > Picture, `ps2_dust` in `settings.toml`, on by def
 spin min * 2pi and (spin max - spin min) * 2pi, reading the definition through `this` (`[[[ebx+0x140]+8]+8]`, each
 field's value at `+8` of the object it points to). Called from the volume, the call is entered with the stack 0x40
 below the loop's. Only particles that would pack to alpha 0 are then left out, and the dust turns at the PS2's rate.
+After the call returns it doubles the particle's alpha (`+0xCC`, read next by the threshold test and the packing), so
+the texture's alpha weighs as on the PS2; the alpha is at most about 12 there, so it is not clamped in practice.
 `EndDustUnfogged`, which overrides the batch end call, clears `D3DRS_FOGENABLE` (deferred state 92 in
 `D3D_RenderState`, read again at the draw) when called from the volume and puts it back after it, so the dust is drawn
 unfogged as on the PS2.
