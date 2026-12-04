@@ -83,6 +83,17 @@ and blends (`(Cs - Cd) * As >> 7`) with 128 as 1, so 224 weighs 1.75; the Xbox's
 by the texture alpha with 255 as 1. The vertex alpha is already scaled by 255/128, so each Xbox quad is half as opaque
 as the PS2's. The colour is not affected: both modulate RGB with the texture's 0-255 values.
 
+The volume fades each emission in and out, which the PS2 does not. When the definition's `+0xBC` and `+0xC0` (the t
+at which the fade in ends and the one at which the fade out starts) are both non-zero, the volume's setup sets flag
+`0x80` of its byte `+0x170` and the slopes at `+0x164`, `+0x168` and `+0x16C` (table below). Once per
+emission the loop asks the flag's getter (virtual `+0x1AC`, co-op `+0x1A4`) and scales the particles' alpha by
+t * `[+0x164]` below `+0xBC` and by t * `[+0x168]` + `[+0x16C]` above `+0xC0`. The PS2's volume has no such fields
+(its flags word is at `+0x164`), and both of its VU1 programs only interpolate the alpha from the start colour to the
+end colour over t, so its particles are brightest when they are young. In the 1_1 dock the Xbox's dust peaks at about
+4 of the PS2's 128 and averages 1.4, against 6 and 2.0 in a PS2 GS dump of the same view. Positions are worked out
+the same way on both (the start box plus the velocity times the age plus the emitter's terms): the PS2's particles
+in that dump land on the Xbox's volumes' planes.
+
 The volume draws its quads in one immediate mode batch with fog on, so they are fogged like the level, by depth
 (linear from -25 to 55 there): at the dust's distance (depth 2 to 39 in the dock, 19 in the middle) about half of
 their colour goes to the fog colour, and a faint quad's difference from what is behind it shrinks by two to three
@@ -99,6 +110,9 @@ times. The PS2 draws them with fog off (`FGE` 0 in the dump).
 | Call that writes it | `0xB4E20` | `0xA9800` |
 | Last call before the comparison | `0xB4FA0` | `0xA9980` |
 | Its return address | `0xB204A` | `0xA69EA` |
+| Fade flag getter (virtual `+0x1AC`, co-op `+0x1A4`) | `0xB4CA0` | `0xA9680` |
+| Its return address in the volume | `0xB1F1B` | `0xA68BE` |
+| Fade setup (flag) / slopes | `0xB4820` / `0xB1070` | `0xA9200` / `0xA59F0` |
 | Call that ends the batch (runs `D3DDevice_End`) | `0x17E880` | `0x177C50` |
 | Its return address | `0xB2768` | `0xA7112` |
 | `D3D_RenderState` | `0x1CC630` | `0x1C5A30` |
@@ -109,7 +123,8 @@ spin min * 2pi and (spin max - spin min) * 2pi, reading the definition through `
 field's value at `+8` of the object it points to). Called from the volume, the call is entered with the stack 0x40
 below the loop's. Only particles that would pack to alpha 0 are then left out, and the dust turns at the PS2's rate.
 After the call returns it doubles the particle's alpha (`+0xCC`, read next by the threshold test and the packing), so
-the texture's alpha weighs as on the PS2; the alpha is at most about 12 there, so it is not clamped in practice.
-`EndDustUnfogged`, which overrides the batch end call, clears `D3DRS_FOGENABLE` (deferred state 92 in
-`D3D_RenderState`, read again at the draw) when called from the volume and puts it back after it, so the dust is drawn
-unfogged as on the PS2.
+the texture's alpha weighs as on the PS2; the alpha is at most about 30 there, so it is not clamped in practice.
+`DustNoFade`, which overrides the fade flag getter, answers no when the volume asks, so every particle gets its alpha
+unfaded as on the PS2. `EndDustUnfogged`, which overrides the batch end call, clears `D3DRS_FOGENABLE` (deferred state
+92 in `D3D_RenderState`, read again at the draw) when called from the volume and puts it back after it, so the dust is
+drawn unfogged as on the PS2.

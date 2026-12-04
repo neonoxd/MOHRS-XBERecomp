@@ -36,6 +36,11 @@ void Ps2DustParticle(X86Context& ctx, uint8_t* base, DustCall original, const Du
     W32(alpha, std::bit_cast<uint32_t>(a < 255.0f ? a : 255.0f));
 }
 
+void DustNoFade(X86Context& ctx, uint8_t* base, DustCall original, uint32_t ret) {
+    if (!Opt().ps2_dust || R32(ctx.esp) != ret) return original(ctx, base);
+    kernel::Return(ctx, ctx.eax & ~0xFFu, 0);  // al = 0: no fade
+}
+
 void EndDustUnfogged(X86Context& ctx, uint8_t* base, DustCall original, uint32_t ret, uint32_t render_state) {
     if (!Opt().ps2_dust || R32(ctx.esp) != ret) return original(ctx, base);
     uint32_t fog = render_state + 92 * 4;  // D3DRS_FOGENABLE, a deferred state the next draw reads

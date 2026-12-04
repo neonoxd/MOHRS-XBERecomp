@@ -76,6 +76,10 @@ X86_FUNC(sub_000A9980) {
     static constexpr game::DustLoop kLoop{0xA69EA, 0xFC, 0xB8, 0x1C0, 0xC0};
     game::Ps2DustParticle(ctx, base, __imp__sub_000A9980, kLoop);
 }
+// without the fade, default.xbe's 0xB4CA0: 0xA9680 is the volume's fade flag getter (virtual +0x1A4), which 0xA5A90
+// calls once per emission
+X86_EXTERN_FUNC(__imp__sub_000A9680);
+X86_FUNC(sub_000A9680) { game::DustNoFade(ctx, base, __imp__sub_000A9680, 0xA68BE); }
 // and unfogged, default.xbe's 0x17E880: 0x177C50 ends 0xA5A90's batch, which draws it
 X86_EXTERN_FUNC(__imp__sub_00177C50);
 X86_FUNC(sub_00177C50) { game::EndDustUnfogged(ctx, base, __imp__sub_00177C50, 0xA7112, 0x1C5A30); }

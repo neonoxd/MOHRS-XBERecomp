@@ -95,6 +95,10 @@ X86_FUNC(sub_000B4FA0) {
     static constexpr game::DustLoop kLoop{0xB204A, 0xEC, 0xB0, 0x14C, 0xC0};
     game::Ps2DustParticle(ctx, base, __imp__sub_000B4FA0, kLoop);
 }
+// without the fade in and out the PS2 doesn't have: 0xB4CA0 is the volume's fade flag getter (virtual +0x1AC), which
+// 0xB1110 calls once per emission
+X86_EXTERN_FUNC(__imp__sub_000B4CA0);
+X86_FUNC(sub_000B4CA0) { game::DustNoFade(ctx, base, __imp__sub_000B4CA0, 0xB1F1B); }
 // and unfogged, as the PS2 draws it: 0x17E880 ends 0xB1110's batch, which draws it
 X86_EXTERN_FUNC(__imp__sub_0017E880);
 X86_FUNC(sub_0017E880) { game::EndDustUnfogged(ctx, base, __imp__sub_0017E880, 0xB2768, 0x1CC630); }
