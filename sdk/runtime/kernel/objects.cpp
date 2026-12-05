@@ -10,10 +10,14 @@
 
 namespace kernel {
 
+struct Waiter {
+    std::condition_variable cv;
+};
+
 namespace {
 
 std::mutex g_dispatch;
-std::condition_variable g_cv;
+std::vector<Waiter*> g_waiters;  // every blocked Wait, for SignalChanged
 
 std::mutex g_handles_lock;
 std::unordered_map<uint32_t, ObjectRef> g_handles;
@@ -91,11 +95,51 @@ void ResumeWorld() {
     std::lock_guard<std::mutex> lock(g_dispatch);
     g_stopped = false;
     g_world_cv.notify_all();
-    g_cv.notify_all();
+    SignalChanged();
 }
 
 std::mutex& DispatchLock() { return g_dispatch; }
-void SignalChanged() { g_cv.notify_all(); }
+void SignalChanged() {
+    for (Waiter* w : g_waiters) w->cv.notify_one();
+}
+
+// only the threads blocked on this object; waking every waiter on each signal kept file reader threads busy
+static void Wake(Object& o) {
+    for (Waiter* w : o.waiters) w->cv.notify_one();
+}
+
+// a Wait's place on its objects' waiter lists while it blocks, under the dispatcher lock. It keeps the objects it
+// went on: a quick load may point the wait at the save's objects meanwhile (SavedObjects::Prepare).
+struct Queued {
+    const std::vector<ObjectRef>& objs;
+    std::vector<ObjectRef> listed;  // the objects Add put it on
+    Waiter w;
+    bool on = false;
+    void Add() {
+        listed = objs;
+        for (auto& o : listed) {
+            if (o) o->waiters.push_back(&w);
+        }
+        g_waiters.push_back(&w);
+        on = true;
+    }
+    void Remove() {
+        if (!on) return;
+        for (auto& o : listed) {
+            if (o) std::erase(o->waiters, &w);
+        }
+        listed.clear();
+        std::erase(g_waiters, &w);
+        on = false;
+    }
+    // on the lists of the objects the wait names now
+    void Track() {
+        if (on && listed == objs) return;
+        Remove();
+        Add();
+    }
+    ~Queued() { Remove(); }
+};
 
 uint32_t NewHandle(ObjectRef obj) {
     std::lock_guard<std::mutex> lock(g_handles_lock);
@@ -293,6 +337,7 @@ static uint32_t WaitFor(const std::vector<ObjectRef>& waited, bool wait_all, int
             t_running = true;
         }
     };
+    Queued queued{objs};
     for (;;) {
         if (counted) g_world_cv.wait(lock, [] { return !g_stopped; });
         if (wait_all) {
@@ -319,6 +364,7 @@ static uint32_t WaitFor(const std::vector<ObjectRef>& waited, bool wait_all, int
             if (pending) {
                 back();
                 self->waiting = nullptr;
+                queued.Remove();
                 lock.unlock();
                 RunApcs(*self);
                 return kUserApc;
@@ -330,10 +376,12 @@ static uint32_t WaitFor(const std::vector<ObjectRef>& waited, bool wait_all, int
                 back();
                 return kTimeout;
             }
+            queued.Track();
             // bounded so alertable waits notice new APCs
-            g_cv.wait_for(lock, nanoseconds(std::min<int64_t>(deadline - now, 50000000)));
+            queued.w.cv.wait_for(lock, nanoseconds(std::min<int64_t>(deadline - now, 50000000)));
         } else {
-            g_cv.wait_for(lock, milliseconds(50));
+            queued.Track();
+            queued.w.cv.wait_for(lock, milliseconds(50));
         }
     }
 }
@@ -349,7 +397,7 @@ int32_t SetEvent(Object& o) {
     std::lock_guard<std::mutex> lock(g_dispatch);
     int32_t old = o.signal;
     SetSignal(o, 1);
-    g_cv.notify_all();
+    Wake(o);
     return old;
 }
 
@@ -365,7 +413,7 @@ int32_t PulseEvent(Object& o) {
     std::lock_guard<std::mutex> lock(g_dispatch);
     int32_t old = o.signal;
     SetSignal(o, 1);
-    g_cv.notify_all();
+    Wake(o);
     return old;
 }
 
@@ -378,7 +426,7 @@ int32_t ReleaseSemaphore(Object& o, int32_t count, uint32_t& status) {
     }
     SetSignal(o, old + count);
     status = kSuccess;
-    g_cv.notify_all();
+    Wake(o);
     return old;
 }
 
@@ -393,7 +441,7 @@ int32_t ReleaseMutant(Object& o, uint32_t& status) {
     if (--o.recursion == 0) {
         o.owner = 0;
         SetSignal(o, 1);
-        g_cv.notify_all();
+        Wake(o);
     }
     status = kSuccess;
     return old;
@@ -488,7 +536,7 @@ static void TimerLoop() {
             if (!held) {
                 g_timers.pop();
                 SetSignal(*e.timer, 1);
-                g_cv.notify_all();
+                Wake(*e.timer);
             }
         }
         if (held) {
@@ -808,7 +856,7 @@ struct SavedObjects : snapshot::Part {
                 }
         }
         if (woken) {
-            g_cv.notify_all();
+            SignalChanged();
             LOGR("snapshot: set %u objects only a parked thread still waited on", woken);
         }
         made.clear();

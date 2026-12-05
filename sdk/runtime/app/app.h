@@ -19,6 +19,14 @@ inline constexpr uint32_t kFpsCapRefresh = 1;  // fps_cap: just under the monito
 // its steps stop advancing when those get too short (MOHRS physics above 3,840 FPS)
 inline constexpr uint32_t kMaxFps = 2400;
 
+// what draws the frame
+enum class Renderer : uint32_t { D3D11, D3D12, Vulkan };
+inline const char* RendererName(Renderer r) {
+    if (r == Renderer::D3D11) return "Direct3D 11";
+    return r == Renderer::Vulkan ? "Vulkan" : "Direct3D 12";
+}
+Renderer DefaultRenderer();  // Vulkan on Wine and Proton, Direct3D 12 where it runs, else Direct3D 11
+
 struct Settings {
     DisplayMode display_mode = DisplayMode::Borderless;
     uint32_t width = 0, height = 0;  // 0 is the desktop mode
@@ -28,9 +36,11 @@ struct Settings {
     float gamma = 1.0f;              // the frame's colour to 1 / this power, kGammaMin to kGammaMax
     int32_t brightness = 0;          // black level in steps of kBlackStep, -kBrightnessMax to kBrightnessMax
     uint32_t aniso = 0;              // 0 as the game asks
+    Renderer renderer = DefaultRenderer();  // one that fails to start, or loses the GPU, gives way to the others
     bool custom_textures = true;     // images in textures\replacement\ beside the exe replace the game's
     bool dump_textures = false;      // each texture once into textures\dumps\ beside the exe
     uint32_t texture_dump_format = 0;  // 0 PNG, 1 DDS
+    uint32_t audio_output = 0;         // audio::kOutputAuto, Stereo, Surround or Mono
     std::string join_ip;                   // co-op: a host past the LAN the system link search also asks
     bool check_game_hash = true;           // false: a release the build does not know starts without asking
 };
@@ -132,6 +142,8 @@ struct GameInfo {
     int (*controller_port)(int port, bool rumble) = nullptr;
     // Additional compatible releases: xbe file name, SHA-1. The exact build hash remains preferred.
     std::vector<std::pair<const char*, const char*>> supported_hashes;
+    // xbe file name, SHA-1: other releases the executable runs, each from its own [xbe] named config
+    std::vector<std::pair<const char*, const char*>> releases;
 };
 extern const GameInfo kGame;
 

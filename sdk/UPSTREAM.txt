@@ -1,4 +1,5 @@
 XboxXBE-Recomp (https://github.com/TGP482/XboxXBE-Recomp)
-commit 994fdd1208feddbe2a839f7b53c789874b90dca2
+commit 4a07436b53b8b7ce2a9b06b0f06f6f14fdf48294
 SDK_VERSION 0.1.0
-vendored 2026-10-25, unmodified at that point; local changes are tracked in this repo's git history
+vendored 2026-10-25 at 994fdd1208feddbe2a839f7b53c789874b90dca2; merged up to 4a07436 on 2026-12-05 (three-way, local
+patches kept); local changes are tracked in this repo's git history

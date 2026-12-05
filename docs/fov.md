@@ -41,7 +41,7 @@ its half width and height never exceed the original's (0.229 at 85 on 16:9). Aim
 It is changed only for the duration of the two builds that read it, the camera's frustum (`0x82E50`, co-op
 `0x757A0`) and the view's projection (`0x84290`, co-op `0x76BE0`, camera at `[view + 0xE4]`), and put back after, so
 the game keeps and saves its own value. Only registered player world cameras; the first-person-model camera copies
-the world camera's 0.4. The host depth buffer is D24S8, so the closer near plane costs no visible precision.
+the world camera's 0.4. The host depth buffer is a reversed 32-bit float (D32S8), so the closer near plane costs no visible precision.
 `MOHRS_NEAR_PLANE_ORIGINAL=1` keeps 0.4.
 
 ## Tests

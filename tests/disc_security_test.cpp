@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <map>
 
+#include "core/hitch.h"
 #include "kernel/kernel.h"
 #include "xbe/xbe.h"
 
@@ -25,6 +26,11 @@ int32_t SetEvent(Object&) { return 0; }
 int32_t ResetEvent(Object&) { return 0; }
 }
 void logx::Write(Level, const char*, ...) {}
+// files.cpp times its reads for the hitch report, which stays off here
+bool hitch::On() { return false; }
+int64_t hitch::Now() { return 0; }
+hitch::Scope::~Scope() {}
+void hitch::Scope::Text(const char*, ...) {}
 
 #include "../sdk/runtime/kernel/files.cpp"
 

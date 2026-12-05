@@ -44,6 +44,7 @@ const app::GameInfo app::kGame = {
     },
 };
 std::filesystem::path app::ExeDir() { return exe_dir; }
+app::Renderer app::DefaultRenderer() { return app::Renderer::D3D12; }
 app::Settings& app::Get() {
     static Settings s;
     return s;

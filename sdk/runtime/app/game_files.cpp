@@ -39,6 +39,14 @@ fs::path FindAssets() {
     return {};
 }
 
+// the xbe this executable was recompiled from, or another release of it with its own config
+bool Runs(const std::string& sha) {
+    if (sha == kImageSha1) return true;
+    for (auto& [xbe, release] : kGame.releases)
+        if (std::string_view(xbe) == IMAGE_XBE && sha == release) return true;
+    return false;
+}
+
 bool ReadHostFile(const fs::path& path, std::vector<uint8_t>& out) {
     std::ifstream f(path, std::ios::binary);
     if (!f) return false;
@@ -82,7 +90,7 @@ bool FindGame(GameFiles& game) {
     fs::path other_name;
     auto consider = [&](const fs::path& name, std::vector<uint8_t> xbe, std::unique_ptr<kernel::Disc> disc) {
         std::string sha = Sha1(xbe);
-        bool match = sha == kImageSha1;
+        bool match = Runs(sha);
         bool compatible = std::any_of(kGame.supported_hashes.begin(), kGame.supported_hashes.end(), [&](const auto& entry) {
             return std::string_view(entry.first) == IMAGE_XBE && sha == entry.second;
         });
