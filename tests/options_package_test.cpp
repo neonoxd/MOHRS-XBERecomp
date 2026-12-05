@@ -314,6 +314,37 @@ static void AimRow(const fs::path& file) {
     std::printf("%s: modern aiming row at y %.0f (pitch %.0f)\n", file.string().c_str(), text->Y(), pitch);
 }
 
+static void AudioRow(const fs::path& file) {
+    std::vector<uint8_t> d = Read(file);
+    std::optional<feng::Package> before = feng::Package::Parse(d.data(), d.size());
+    std::vector<uint8_t> made = game::menu::AddAudioRow(d.data(), d.size());
+    Check(!made.empty(), "sound format row not made: " + file.string());
+    Save(file, before->Name().c_str(), made);
+    std::optional<feng::Package> p = feng::Package::Parse(made.data(), made.size());
+    Check(p && p->Write() == made, "audio package round trip");
+    std::string row = game::menu::kAudioRow;
+    const feng::Object* text = p->Find(row + " text");
+    const feng::Object* value = p->Find(row + " value");
+    const feng::Object* button = p->Find(row + " button");
+    Check(text && value && button && button->IsButton(), "sound format row objects");
+    bool shell = before->Find(row + " button") != nullptr;
+    if (shell) {
+        Check(p->objects.size() == before->objects.size() && !p->Find("Stereo"), "the shell's Stereo becomes the value");
+    } else {
+        float pitch = p->Find("Subtitles text")->Y() - p->Find("Music Volume text")->Y();
+        Check(pitch > 0.0f, "rows go down");
+        Check(text->Y() == p->Find("Subtitles text")->Y() + pitch, "sound format row under Subtitles");
+        Check(value->Y() == p->Find("Subtitles On")->Y() + pitch, "its value where Subtitles' On is");
+        Check(button->Y() == p->Find("Subtitles button")->Y() + pitch, "its button");
+        size_t at = p->Index(row + " button");
+        Check(at + 2 < p->objects.size() && p->objects[at + 1].Parent() == button->Guid() &&
+                  p->objects[at + 2].Parent() == button->Guid(), "its arrows");
+        Check(p->objects.size() == before->objects.size() + 5, "text, value, button and two arrows added");
+    }
+    Check(game::menu::AddAudioRow(made.data(), made.size()).empty(), "sound format row cannot be made twice");
+    std::printf("%s: sound format row at y %.0f\n", file.string().c_str(), text->Y());
+}
+
 static void ExitEntry(const fs::path& file) {
     std::vector<uint8_t> d = Read(file);
     std::optional<feng::Package> before = feng::Package::Parse(d.data(), d.size());
@@ -399,6 +430,7 @@ int main(int argc, char** argv) {
             if (name == game::menu::kSummary) MissionTime(f.path());
             if (name == game::menu::kMainMenu || name == "LoadRestart.fng") ExitEntry(f.path());
             if (name == game::menu::kControllerScreen) AimRow(f.path());
+            if (name == game::menu::kAudioShell || name == game::menu::kAudioPause) AudioRow(f.path());
             if (name == "HUD.fng") {
                 HudRows(f.path());
                 Screen(f.path(), game::menu::kPcOptions, game::menu::kRows, game::menu::kKeyRows);

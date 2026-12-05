@@ -113,6 +113,10 @@ you walk, at half speed, and can jump, instead of leaning to the side. Hold Alt 
 it aims too, and with Modern Aiming on, on the ground, A and D lean out while it is held; let go and you walk on
 without leaving the aim. Off is the console's aiming.
 
+Audio > Sound Format (in the main menu's options and the pause screen's preferences) picks the sound output: Auto
+(follows Windows' speaker setup), Stereo, 5.1 or Mono. It changes at once; Back puts it back. The game mixes in 5.1
+on its own, so Stereo folds that down for two speakers or headphones.
+
 The end-of-level stats also show the mission time: how long the level took, pauses not counted. HUD Options >
 Mission Timer (in the main menu's options and the pause screen's preferences) shows it in the top right corner
 while you play, and HUD Options > FPS Counter the frames a second in the top left corner.

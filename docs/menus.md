@@ -521,6 +521,33 @@ Off) under Invert Y Axis, which switches [Modern Aiming](input.md#modern-aiming)
   `Controller Options Confirm` sets the setting and writes `settings.toml` if it changed.
 - The menu mouse maps the row's text, On and Off to its button.
 
+## Audio Options
+
+The Audio screens' **Sound Format** row picks the audio output: Auto, Stereo, 5.1 or Mono (`audio_output` in
+`settings.toml`, 0 to 3, `audio::SetOutputMode`). The game's own Sound Format (Mono, Stereo, Dolby; profile `+0x20`,
+getter `0x9DA90` / `0x90410`, setter `0x9DAD0` / `0x90450`) changes nothing: the mixer always mixes six channels
+and nothing reads the value.
+
+- The shell's `Audio_overlay.fng` has the row (`Sound Format text`, `Mono`, `Stereo`, `Dolby`, `Sound Format button`),
+  which its handler hides. `menu::AddAudioRow` (`src/common/options_package.cpp`) renames the `Stereo` text to
+  `Sound Format value` (label `SOUND_FORMAT_VALUE`). The pause screen's `Audio.fng` has no row: it gets one copied
+  from Subtitles a row pitch down (`Sound Format text` label `SOUND_FORMAT`, `Sound Format value`,
+  `Sound Format button` with its arrows). `MPAudio.fng` (the multiplayer pause screen) has no Subtitles row and gets
+  nothing.
+- The screen's handler (`0x127160` / `0x121780`, vtable `0x1ED484` / `0x1E6354`) answers `Audio Config Setup`,
+  `Audio Config Confirm` and `Audio Config Revert`. `AudioMenuEvent` (`src/common/options_menu.cpp`) runs after it on
+  those: Setup keeps the output, Revert puts it back, Confirm writes `settings.toml` if it changed; Setup and Revert
+  enable the button, run Show on the text and value and set the value's text. Left and right on
+  `Sound Format button` step the output (wrapping), apply it at once, play sound 1 and return without passing the
+  event on.
+- The menu mouse maps the row's text and value (and the shell's Mono, Stereo and Dolby) to its button.
+
+| What | default.xbe | moh3rdc.xbe |
+|---|---|---|
+| Audio Options handler event (thiscall: event hash, 2 more; ret 0xc) | `0x127160` | `0x121780` |
+| Its vtable | `0x1ED484` | `0x1E6354` |
+| Sound Format getter / setter (profile `+0x20`, unused by the audio) | `0x9DA90` / `0x9DAD0` | `0x90410` / `0x90450` |
+
 ## Mouse in menus
 
 - Hover focuses an entry, left click selects it, the wheel moves through entries. A stationary pointer leaves

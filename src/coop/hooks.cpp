@@ -436,6 +436,9 @@ X86_FUNC(sub_00124C20) { game::MenuEvent(ctx, base, __imp__sub_00124C20, kMenuCa
 // the controller options screen's event handler (0x127FD0, vtable 0x1E6384): the Modern Aiming row
 X86_EXTERN_FUNC(__imp__sub_001225D0);
 X86_FUNC(sub_001225D0) { game::ControllerMenuEvent(ctx, base, __imp__sub_001225D0, kMenuCalls); }
+// the Audio Options screen's event handler (0x127160, vtable 0x1E6354): the Sound Format row is the audio output
+X86_EXTERN_FUNC(__imp__sub_00121780);
+X86_FUNC(sub_00121780) { game::AudioMenuEvent(ctx, base, __imp__sub_00121780, kMenuCalls); }
 // the stats screens' fill (0x136D00), with the game state pointer at 0x23C9D0 (0x2447D8)
 X86_EXTERN_FUNC(__imp__sub_0012FFD0);
 X86_FUNC(sub_0012FFD0) { game::MenuStats(ctx, base, __imp__sub_0012FFD0, kMenuCalls, 0x23C9D0); }

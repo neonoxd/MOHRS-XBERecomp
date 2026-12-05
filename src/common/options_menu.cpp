@@ -19,6 +19,7 @@
 #include <windows.h>
 
 #include "app/app.h"
+#include "audio/audio.h"
 #include "common/cheats.h"
 #include "common/custom_movement.h"
 #include "common/feng.h"
@@ -277,7 +278,8 @@ Made g_made[] = {{menu::kScreen, false}, {menu::kScreen, true}, {menu::kCheatsSc
                  {"ObjectivesOverlay.fng", true, true}, {"Notes.fng", true, true}, {"LoadRestart.fng", true, true},
                  {"MPLeaderBoard.fng", true, true}, {"MPLoadRestart.fng", true, true},
                  {menu::kSummary, true}, {menu::kHudScreen, false}, {menu::kHudScreen, true},
-                 {menu::kControllerScreen, false}, {menu::kControllerScreen, true}};
+                 {menu::kControllerScreen, false}, {menu::kControllerScreen, true},
+                 {menu::kAudioShell, false}, {menu::kAudioPause, true}};
 
 // strings for one call into the game; the same few each time, so kept (src/common/guest_block.h)
 uint32_t Text(const std::string& s) {
@@ -661,6 +663,21 @@ void ShowAim(X86Context& ctx, uint32_t package, bool on, const MenuCalls& calls)
 
 bool g_aim_row = false;  // game thread: the row as shown, kept on confirm like the screen's own rows
 
+// Audio Options' Sound Format row (src/common/options_package.h): audio::kOutputAuto, Stereo, Surround, Mono
+const char* const kOutputs[] = {"Auto", "Stereo", "5.1", "Mono"};
+uint32_t g_output_saved = 0;  // game thread: the output when the screen opened, put back on revert
+
+uint32_t OutputNow() { return std::min(app::Get().audio_output, uint32_t(std::size(kOutputs)) - 1); }
+
+// the handler disables the row's button and hides its text at setup; the value is ours
+void ShowOutput(X86Context& ctx, uint32_t package, const MenuCalls& calls) {
+    std::string row = menu::kAudioRow;
+    kernel::CallGuest(ctx, calls.enable, {package, Text(row + " button")});
+    kernel::CallGuest(ctx, calls.run_script, {package, Text(row + " text"), Text("Show")});
+    kernel::CallGuest(ctx, calls.set_text, {package, Text(row + " value"), Text(kOutputs[OutputNow()])});
+    kernel::CallGuest(ctx, calls.run_script, {package, Text(row + " value"), Text("Show")});
+}
+
 }  // namespace
 
 void ControllerMenuEvent(X86Context& ctx, uint8_t* base, GuestFunction original, const MenuCalls& calls) {
@@ -691,6 +708,44 @@ void ControllerMenuEvent(X86Context& ctx, uint8_t* base, GuestFunction original,
         app::Save();
         LOGI("controller options: modern aiming %s", g_aim_row ? "on" : "off");
     }
+    ctx.eax = result;
+}
+
+void AudioMenuEvent(X86Context& ctx, uint8_t* base, GuestFunction original, const MenuCalls& calls) {
+    static const uint32_t kSetup = feng::Hash("Audio Config Setup"), kConfirm = feng::Hash("Audio Config Confirm"),
+                          kRevert = feng::Hash("Audio Config Revert"), kLeft = feng::Hash("Pad_Left"),
+                          kRight = feng::Hash("Pad_Right"),
+                          kButton = feng::Hash(std::string(menu::kAudioRow) + " button");
+    uint32_t package = R32(ctx.ecx + kHandlerPackage);
+    uint32_t event = R32(ctx.esp + 4);
+    if (event == kLeft || event == kRight) {
+        uint32_t focus = R32(package + kFocus);
+        // the handler's own Sound Format steps a profile value nothing reads; the row is the audio output here
+        if (focus && R32(focus + kObjectHash) == kButton) {
+            uint32_t n = uint32_t(std::size(kOutputs));
+            uint32_t mode = (OutputNow() + (event == kRight ? 1 : n - 1)) % n;
+            app::Get().audio_output = mode;
+            audio::SetOutputMode(mode);
+            // the handler's sound for this row
+            kernel::CallGuest(ctx, calls.sound, {1u});
+            ShowOutput(ctx, package, calls);
+            kernel::Return(ctx, 0, 3);
+            return;
+        }
+    }
+    original(ctx, base);
+    uint32_t result = ctx.eax;
+    if (event == kSetup) g_output_saved = OutputNow();
+    if (event == kRevert && OutputNow() != g_output_saved) {
+        app::Get().audio_output = g_output_saved;
+        audio::SetOutputMode(g_output_saved);
+    }
+    if (event == kConfirm && OutputNow() != g_output_saved) {
+        g_output_saved = OutputNow();
+        app::Save();
+        LOGI("audio options: output %s", kOutputs[g_output_saved]);
+    }
+    if (event == kSetup || event == kRevert) ShowOutput(ctx, package, calls);
     ctx.eax = result;
 }
 
@@ -729,6 +784,8 @@ void MenuFile(X86Context& ctx, uint8_t* base, GuestFunction original) {
             modified = menu::AddHudRows(data, size);
         } else if (EqualNoCase(file, menu::kControllerScreen)) {
             modified = menu::AddAimRow(data, size);
+        } else if (EqualNoCase(file, menu::kAudioShell) || EqualNoCase(file, menu::kAudioPause)) {
+            modified = menu::AddAudioRow(data, size);
         } else if (EqualNoCase(file, menu::kSummary)) {
             modified = menu::AddMissionTime(data, size);
         } else if (EqualNoCase(file, menu::kMainMenu) || EqualNoCase(file, "LoadRestart.fng")) {

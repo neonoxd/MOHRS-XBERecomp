@@ -230,6 +230,28 @@ std::vector<uint8_t> AddAimRow(const uint8_t* data, size_t size) {
     return p.Write();
 }
 
+std::vector<uint8_t> AddAudioRow(const uint8_t* data, size_t size) {
+    std::optional<feng::Package> parsed = feng::Package::Parse(data, size);
+    if (!parsed) return {};
+    feng::Package& p = *parsed;
+    std::string row = kAudioRow;
+    if (p.Find(row + " value")) return {};
+    if (p.Find(row + " button")) {
+        // the shell's row: Stereo, where the three formats are, shows the value
+        size_t at = p.Index("Stereo");
+        if (at == p.objects.size() || !p.Find(row + " text")) return {};
+        p.objects[at].SetName(row + " value");
+        p.objects[at].SetText("", "SOUND_FORMAT_VALUE");
+        return p.Write();
+    }
+    // the pause screen's: SFX Volume, Music Volume, Subtitles, then this one a row pitch under Subtitles
+    const feng::Object* music = p.Find("Music Volume text");
+    const feng::Object* subtitles = p.Find("Subtitles text");
+    if (!music || !subtitles) return {};
+    if (!CopyToggleRow(p, "Subtitles", row, "SOUND_FORMAT", subtitles->Y() - music->Y(), "Subtitles", true)) return {};
+    return p.Write();
+}
+
 std::vector<uint8_t> AddExitEntry(const uint8_t* data, size_t size) {
     std::optional<feng::Package> parsed = feng::Package::Parse(data, size);
     if (!parsed) return {};

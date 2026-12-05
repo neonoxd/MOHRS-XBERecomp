@@ -76,6 +76,15 @@ inline constexpr char kControllerScreen[] = "ControllerOptions.fng";
 inline constexpr char kAimRow[] = "Modern Aiming";
 std::vector<uint8_t> AddAimRow(const uint8_t* data, size_t size);
 
+// Audio Options with a Sound Format row whose value text (" value") the handler fills in with the audio output
+// (src/common/options_menu.h). The shell's Audio_overlay.fng has the row, which its handler hides: its Stereo text
+// becomes the value. The pause screen's Audio.fng gets the row under Subtitles, made from that row. Empty for other
+// packages, on failure or when the package has the value already.
+inline constexpr char kAudioShell[] = "Audio_overlay.fng";
+inline constexpr char kAudioPause[] = "Audio.fng";
+inline constexpr char kAudioRow[] = "Sound Format";  // the objects: "<row> text", " value", " button"
+std::vector<uint8_t> AddAudioRow(const uint8_t* data, size_t size);
+
 // Exit to Desktop as the last entry of the shell's main menu (Single_Multiplayer_selection.fng, titled MAIN MENU: a
 // copy of Multiplayer under it) and of the pause screen's exit page (LoadRestart.fng, a copy of Exit to Shell under
 // it), a row pitch down. A press

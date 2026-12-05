@@ -551,6 +551,9 @@ X86_FUNC(sub_0012A620) { game::MenuEvent(ctx, base, __imp__sub_0012A620, kMenuCa
 // the controller options screen's event handler (vtable 0x1ED4B4): the Modern Aiming row
 X86_EXTERN_FUNC(__imp__sub_00127FD0);
 X86_FUNC(sub_00127FD0) { game::ControllerMenuEvent(ctx, base, __imp__sub_00127FD0, kMenuCalls); }
+// the Audio Options screen's event handler (vtable 0x1ED484): the Sound Format row is the audio output
+X86_EXTERN_FUNC(__imp__sub_00127160);
+X86_FUNC(sub_00127160) { game::AudioMenuEvent(ctx, base, __imp__sub_00127160, kMenuCalls); }
 // the stats screens' fill, with the game state pointer at 0x2447D8: the end-of-level summary's mission time
 X86_EXTERN_FUNC(__imp__sub_00136D00);
 X86_FUNC(sub_00136D00) { game::MenuStats(ctx, base, __imp__sub_00136D00, kMenuCalls, 0x2447D8); }
