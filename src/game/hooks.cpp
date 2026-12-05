@@ -11,6 +11,7 @@
 #include "common/level_weapons.h"
 #include "common/loop_seam.h"
 #include "common/options_menu.h"
+#include "common/pad_map.h"
 #include "common/pool_lock.h"
 #include "common/quick_save.h"
 #include "common/script_guard.h"
@@ -39,6 +40,7 @@ X86_FUNC(sub_001616C0) {
     game::UpdateControllerMode({0x2463B1, 0x242435, 0x242436, 0x20EDB0, 0x20EDB1});
     input::SetFrontEnd(kernel::G<uint8_t>(0x2463B1) != 0);
     input::SetSaveMenu(kernel::G<uint8_t>(0x244779) != 0);  // the in-game menu's save byte (docs/input.md)
+    padmap::Publish(padmap::kDefaultLayout);  // each port's controller layout (src/common/pad_map.h)
     __imp__sub_001616C0(ctx, base);
 }
 

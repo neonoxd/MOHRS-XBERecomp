@@ -20,6 +20,7 @@
 #include "common/mission_timer.h"
 #include "common/mouse_keyboard.h"
 #include "common/options.h"
+#include "common/pad_map.h"
 #include "common/quick_save.h"
 #include "common/software_cursor.h"
 #include "common/test_hooks.h"
@@ -135,6 +136,7 @@ void Window(void* hwnd) {
 // Port 0 is KBM, with the first controller beside it only in singleplayer.
 void Pad(int port, input::Pad& pad) {
     FilterController(port, pad);
+    padmap::ShapeSticks(port, pad);  // a controller's sticks round for the game's per-axis reading
     // a PC Options key row waiting for a key: no pad reaches the menus
     if (input::CapturePad(pad)) {
         if (port == 0) pad.connected = true;

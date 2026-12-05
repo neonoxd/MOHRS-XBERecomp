@@ -1,6 +1,6 @@
 // Host test: the real keyboard mapper (src/common/mouse_keyboard.cpp) with faked key state and focus, no OS input.
 // tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc -Isdk/runtime tests/keyboard_mapper_test.cpp
-//     -luser32 -o re/keyboard_mapper_test.exe
+//     src/common/pad_map.cpp -luser32 -o re/keyboard_mapper_test.exe
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -200,6 +200,32 @@ int main() {
     b.analog[1] = 0xFF;
     input::CapturePad(b);
     Check(input::TakeCapture(key) == input::Capture::Cancel, "a controller's B cancels");
+
+    // another controller layout picked: the keys press what it reads for their game actions (src/common/pad_map.h)
+    Poll(0, true);
+    padmap::PortMap layout = padmap::DefaultMap();
+    layout.source[padmap::kJump].code = 0x01;        // A
+    layout.source[padmap::kFire].code = 0x02;        // B
+    layout.source[padmap::kAim].code = 2;            // X, analog
+    layout.source[padmap::kStrafe].code = 0x1A;      // the triggers
+    layout.source[padmap::kTurn].code = 0x12;        // the left stick's x
+    padmap::Set(0, layout);
+    pad = Poll(VK_CONTROL, true);  // jump's key since the rebind above
+    Check(pad.analog[0] == 0xFF && pad.analog[3] == 0, "the jump key jumps with A in that layout");
+    pad = Poll(VK_LBUTTON, true);
+    Check(pad.analog[1] == 0xFF && pad.analog[7] == 0, "the left button fires with B");
+    pad = Poll(VK_RBUTTON, true);
+    Check(pad.analog[2] == 0xFF && pad.analog[6] == 0, "the right button aims with X");
+    pad = Poll('D', true);
+    Check(pad.analog[7] >= 0x80 && pad.lx == 0, "D strafes with the right trigger");
+    pad = Poll(VK_RIGHT, true);
+    Check(pad.lx > 30000 && pad.rx == 0, "Right turns with the left stick");
+    pad = Poll(VK_UP, true);  // move_forward's key since the rebind above
+    Check(pad.ly > 30000, "forward still pushes the left stick up");
+    padmap::Set(0, {});  // none published: the default layout
+    pad = Poll(VK_CONTROL, true);
+    Check(pad.analog[3] == 0xFF && pad.analog[0] == 0, "with no layout known the jump key presses Y");
+    Poll(0, true);
 
     std::puts("keyboard mapper: all checks passed");
 }

@@ -56,10 +56,10 @@ default.xbe `0xB8200` assigns the port, `0xB82D0` reads it and `0xB8280` reads t
 On foot the game sets velocity from move actions 6 (forward) and 7 (strafe) with no length clamp (`0xDD070`), so
 speed is linear in each action. Each axis is mapped on its own: `|f| < 0.25` is zeroed (`0x1616C0`), the byte
 `trunc((f + 1) * 127) - 128` loses a deadzone of 38 and the rest is stretched to 127 (`0xB8A16`, enabled by
-`0x1FF855`; action table `0x1FF858`, co-op `0x1F7978`, same entries for 6 and 7). `MoveAxis` in
-`src/common/mouse_keyboard.cpp` inverts that, so a held diagonal (each axis at 1/√2) and `walk_speed` give the
-speed asked for. A plain scale of the stick value lands lower: 0.707 per axis moved diagonally at 79%, and a 50%
-walk at 27%.
+`0x1FF855`; action table `0x1FF858`, co-op `0x1F7978`, same entries for 6 and 7). The keyboard asks for a share of
+each action (`padmap::PressAxis`, see [Controller layouts](#controller-layouts)), which inverts that, so a held
+diagonal (each axis at 1/√2) and `walk_speed` give the speed asked for. A plain scale of the stick value lands
+lower: 0.707 per axis moved diagonally at 79%, and a 50% walk at 27%.
 
 ## Keyboard keys
 
@@ -149,6 +149,97 @@ come from `weapbul_<easy|medium|hard|mp>.dat` in each level archive (loader `0x1
 `primary_weapon` nor the first build's `weapon_1` that still has those defaults gets the new ones (wheel only, 4
 and 5).
 
+## Controller layouts
+
+`src/common/pad_map.{h,cpp}`, `src/common/pad_map_publish.cpp`.
+
+### How the game reads a pad
+
+Each input manager entry (`0x8F8` bytes, guest port at `+0`) gets its pad from the native controller state
+(`0xB7390`, called from `0xB7690`): the XInput buttons at `+0x20`, the analog buttons at `+0x22..+0x29` and the
+sticks as bytes at `+0x2A..+0x2D`: right x `(x + 1) * 127`, right y `(1 - y) * 127`, left x, left y, each from a
+float the controller update cut to 0 below a quarter (`0x1616C0`). `0xB74A0` lays them out as source bytes at
+`+4`, `0xB7580` makes the button word at `+2`, `0xB7690` adds eight differences. The input update (`0xB8820`) walks
+a table of `(action, source)` word pairs ended by `0xFFFF` and sets each action record (`+0x7C + action * 0xC`:
+flags `+0`, deadzone `+1`, held `+4`, value `+8`):
+
+- Flags bit 0 clear: the source is a mask of the button word, the value 0 or 1.
+- Flags bit 0 set: the source is a byte (bit 2: less `0x80`, signed; sources from `0x14` doubled), then the deadzone
+  (with `0x1FF855` set: zero inside, the rest stretched to 127 or 255), clamped.
+- Bit 3, signed: `|v| / 127` to the power `3 - 2 * s`, `s` being Analog Sensitivity (at least 0.01), times
+  `(s * s * 0.5 + 0.8725) * k * 127`, `k` being Turn Speed through `0xD57A0` (0.5..1 below 0.5, then 1..2.5). With
+  `0x271180` set it is `v^3 / 0x3F01` instead. Bit 3, unsigned: `v^2 / 255`.
+- Bit 1: the value is 1 only on the update the held value goes from 0 to non-zero.
+
+| Word bit | Element | Source byte | Element |
+|---|---|---|---|
+| `0x01`..`0x80` | A B X Y black white LT RT past `0x7F` | `0`..`7` | A B X Y black white LT RT |
+| `0x100` / `0x200` | dpad down / up | `8` / `9` | dpad down / up (0 or `0xFF`) |
+| `0x400` / `0x800` | dpad left / right | `0xA` / `0xB` | dpad left / right |
+| `0x1000` / `0x2000` | left / right thumb | `0xC` / `0xD` | left / right thumb |
+| `0x4000` / `0x8000` | start / back | `0xE` / `0xF` | start / back |
+| | | `0x10` / `0x11` | right stick x / y (down positive) |
+| | | `0x12` / `0x13` | left stick x / y (down positive) |
+| | | `0x14`..`0x1B` | (a - b) / 2: right-left, down-up, B-X, A-Y, LT-white, RT-black, RT-LT (right x when level), black-white |
+
+| Action | Id | Flags, deadzone | MOH Sharpshooter |
+|---|---:|---|---|
+| Forward (negative forward) | `6` | `5`, 38 | left y |
+| Strafe | `7` | `5`, 38 | left x |
+| Turn | `8` | `0xD`, 35 | right x |
+| Pitch (negative up) | `9` | `0xD`, 35 | right y |
+| Jump, crouch, use | `0xA`, `0xB`, `0xC` | `2` | Y, white, A |
+| Fire | `0xD` | `0` | RT |
+| Reload | `0xE` | `2` | black |
+| Aim | `0xF` | `1` | LT (byte) |
+| Switch, melee, center view | `0x12`, `0x13`, `0x14` | `2` | B, right thumb, left thumb |
+| Grenade | `0x16` | `0` | X |
+
+### Layouts
+
+Controller Options' layout is the profile's byte `+0x14` (profiles at `[0x2447D8] + index * 0xC598`, an entry's
+profile index at `[0x2447D8] + 0x321C8 + entry`). `0x9F5A0` builds the 14 sources of a layout (`0x9DC90` for the
+four built in, 0 being MOH Sharpshooter; past 3 the profile's own at `+(n * 0x1C) - 0x3E`) and `0x9DB90` writes them
+into the table at `0x2000D8` and the player's at `0x2019D8 + player * 0x100`; the other pairs (menus, pause, the
+dpad zoom `0x84`) never change. The update uses the manager's table `+0x23E4`, or in gameplay co-op and multiplayer
+(`0x20EDB0`, `0x20EDB1`) the entry's own `+0x23E8 + entry * 4`. Controller Options' handler (`0x127FD0`) keeps
+Analog Sensitivity at profile `+0x24` and Turn Speed at `+0x28`, both 0..1.
+
+The controller-update overrides publish, for each entry, its port's sources, flags and deadzones, the stretch
+switch and the look power (`padmap::Publish`). The move, look, lean and game-action keys (`kGame` in
+`mouse_keyboard.cpp`) press what port 0's table reads for their action: a button, an analog button at full, a stick
+axis or one side of a difference at the value that reads the share asked for. Unknown or unusable sources fall back
+to MOH Sharpshooter's. The other keys (dpad, back, pause) press fixed buttons, which no layout changes.
+
+| | default.xbe | moh3rdc.xbe |
+|---|---:|---:|
+| Input update | `0xB8820` | `0xAD0C0` |
+| Input manager | `0x271188` | `0x266618` |
+| Game state pointer | `0x2447D8` | `0x23C9D0` |
+| Cubic curve switch | `0x271180` | `0x266610` |
+| Deadzone stretch switch | `0x1FF855` | `0x1F7975` |
+| Look power's floor 0.01, 3 | `0x1E11C8`, `0x1E13C8` | `0x1DA4B0`, `0x1DA6A8` |
+| Turn Speed scale | `0xD57A0` | `0xCA240` |
+
+### Round sticks
+
+Read one axis at a time, a diagonal push loses most of its smaller part: pushed fully at 45 degrees each axis reads
+0.57 of its range past the deadzone and, squared by the default look curve, 0.33, so the view turns at half the
+speed of a straight push; less than about 16 degrees off an axis the smaller part is inside the deadzone. `padmap::ShapeSticks`, called on each controller report before the keys join
+port 0, replaces the look stick (actions 8 and 9 on the two axes of one stick with the same flags and deadzone) and
+the move stick (6 and 7) with values the game's own reading turns into a round response:
+
+1. The distance `r` of the stick (at most 1). At or inside the deadzone both axes are 0.
+2. Each axis's full value: what the action reads with the whole distance along that axis, that way.
+3. Each axis's target: full value times `(|axis| / r)^(1 / power)` (power 1 for move), so after the curve the two
+   keep the stick's direction and their length is the straight push's.
+4. The smallest byte that reads the target, and the report that makes it.
+
+Along an axis nothing changes. Shaped, the look turns within 3 degrees of the stick's direction (the game's whole
+units); read per axis it was off by up to 39. The game reads a push up or left a few units stronger than the same
+push down or right (the byte truncates), and each axis keeps that. Layouts with an action on a difference or on two
+sticks are left as they are.
+
 ## Mouse look
 
 Raw mouse counts are added to the KBM player's angles before the native stick integration; the game then applies
@@ -220,15 +311,15 @@ the anchor plus the player's right vector (`+0x50`) times the stick, so a stale 
 The aim start (`+0xD44` bit 4 on, bit 5 off) sets the anchor to the position; in the air the aim block sets it each
 update. While `ModernAimHold` passes over the aim block it sets the anchor to the position too.
 
-**Lean key.** The `lean` action (default Alt, `src/common/mouse_keyboard.cpp`) presses the aim (LT) in play and is
-reported by `input::LeanHeld`. For KBM's player (the input manager entry with port 0, as the weapon keys find it) on
-the ground (`+0xD45` bit 6 clear) with it held, `ModernAim` and `ModernAimHold` return false, so the update runs the
-game's aim rules: the stop, the lean, the eye raise and lower and the dropped jump. `ModernAimHold` remembers the
-player; `ModernAimWalk` then keeps the walk code skipped for it that update, and Custom Movement leaves an aiming
-player to the game while it is remembered (`ModernAimLeaning`). The first such update moves the anchor to the
-position, so a lean taken mid-aim starts where the player stands. The aim bit stays on across the switch either
-way: let go of with the aim still held, the next `ModernAimHold` puts a lean that is out back at the anchor and the
-walk goes on. In the air the key only aims, with Modern Aiming's rules.
+**Lean key.** The `lean` action (default Alt, `src/common/mouse_keyboard.cpp`) presses the aim (action `0xF`, as the
+layout reads it) in play and is reported by `input::LeanHeld`. For KBM's player (the input manager entry with port 0,
+as the weapon keys find it) on the ground (`+0xD45` bit 6 clear) with it held, `ModernAim` and `ModernAimHold` return
+false, so the update runs the game's aim rules: the stop, the lean, the eye raise and lower and the dropped jump.
+`ModernAimHold` remembers the player; `ModernAimWalk` then keeps the walk code skipped for it that update, and Custom
+Movement leaves an aiming player to the game while it is remembered (`ModernAimLeaning`). The first such update moves
+the anchor to the position, so a lean taken mid-aim starts where the player stands. The aim bit stays on across the
+switch either way: let go of with the aim still held, the next `ModernAimHold` puts a lean that is out back at the
+anchor and the walk goes on. In the air the key only aims, with Modern Aiming's rules.
 
 With the lean key held, KBM's player on the ground has the lean (`0xD9A20` / `0xCF1A0`) overridden (`game::Lean`,
 Modern Aiming on or off). The game's lean runs, then its walk velocity (`+0x240`, `+0x244`) is scaled by `kLeanSpeed`
@@ -295,15 +386,20 @@ cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc -Isdk/r
 ```
 
 ```powershell
-cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc -Isdk/runtime tests/keyboard_mapper_test.cpp -luser32 -o re/keyboard_mapper_test.exe"
+cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc -Isdk/runtime tests/pad_map_test.cpp src/common/pad_map.cpp -o re/pad_map_test.exe"
+& re/pad_map_test.exe
+cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc -Isdk/runtime tests/keyboard_mapper_test.cpp src/common/pad_map.cpp -luser32 -o re/keyboard_mapper_test.exe"
 & re/keyboard_mapper_test.exe
 cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc -Isdk/runtime tests/weapon_select_test.cpp src/common/weapon_select.cpp -o re/weapon_select_test.exe"
 & re/weapon_select_test.exe
 ```
 
-The mapper test drives the real `Keyboard()` with faked keys: Escape as Start in play and pause, as B in the front
+The layout test models the game's pad and input update (`0xB7390`..`0xB8820`): in each built-in layout each of the
+14 keys reads its own action alone, at full and at part shares; the look stick shaped keeps its direction at three
+Analog Sensitivity settings and reads as before along the axes; the move stick's full diagonal; a layout with look
+split over two sources left alone. The mapper test drives the real `Keyboard()` with faked keys: Escape as Start in play and pause, as B in the front
 end and latched while held, weapon key presses once per press and only in play, Alt as aim and lean only in play, wheel notches as steps and as zoom
-only with a scope up, none kept from a menu, the moved dpad keys. The weapon test
+only with a scope up, none kept from a menu, the moved dpad keys, and with another layout published the keys pressing its buttons, stick and trigger. The weapon test
 runs both overrides on a ring sorted like the game's: each group, cycling and wrapping within it, weapons not picked
 up and empty grenades skipped, a second press before the select, another player's port, mounted and unarmed players,
 selects from elsewhere, a weapon lost before the select, no current holder, bit `0x10`, wheel steps either way

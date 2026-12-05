@@ -20,6 +20,7 @@
 #include <windows.h>
 
 #include "common/options.h"
+#include "common/pad_map.h"
 
 namespace input {
 
@@ -57,14 +58,16 @@ uint64_t NowMs() {
 }
 
 // what an action presses: 0-7 analog A B X Y black white LT RT, 8-15 the buttons bits (dpad up down left right,
-// start, back, left thumb, right thumb), 16-19 the move keys, 20-23 the look keys
+// start, back, left thumb, right thumb), 16-19 the move keys, 20-23 the look keys, or for kGame the game action the
+// controller layout in use reads (src/common/pad_map.h)
 struct Target {
     Action action;
     int button;
+    uint16_t game = 0;
 };
+constexpr int kGame = -12;
 constexpr int kWalk = -3;
 constexpr int kLean = -11;  // aims, and on the ground leans even with Modern Aiming on (src/common/modern_aim.h)
-constexpr int kAim = 6;     // LT, the aim
 constexpr int kQuickSave = -4;  // keys of their own, outside the pad (src/common/quick_save.cpp)
 constexpr int kQuickLoad = -5;
 constexpr int kFirstWeapon = -6;  // primary, then -7 secondary, -8 special: a weapon group (src/common/weapon_select.h)
@@ -76,29 +79,9 @@ constexpr int kFirstButtonBit = 8;
 constexpr int kStart = 12;
 constexpr int kFirstMoveKey = 16;
 constexpr int kFirstLookKey = 20;
-constexpr int kStickMax = 32767;
-
-// The stick value that moves the player at `share` (-1..1) of full speed along one axis. On foot both images set
-// velocity from the two move actions (6, 7) with no length clamp (default.xbe 0xDD070), and each axis is mapped
-// separately: f = (raw + 0.5) / 32767.5 (0x1616C0), byte b = trunc((f + 1) * 127) (0xB7390), v = b - 128, then
-// the action is trunc((|v| - 38) * 127 / 89) with the sign of v, 0 inside the deadzone of 38 (0xB8A16; table
-// 0x1FF858, co-op 0x1F7978). Full stick gives v = 126 (125) or -128 (-127). Inverting that keeps diagonals and
-// the walk speed at the speed asked for; a plain scale lands too low after the deadzone.
-int16_t MoveAxis(float share) {
-    if (share >= 1.0f) return int16_t(kStickMax);
-    if (share <= -1.0f) return int16_t(-kStickMax);
-    if (share == 0.0f) return 0;
-    constexpr int kDeadzone = 38;
-    int span = share > 0.0f ? 126 - kDeadzone : 127 - kDeadzone;
-    int v = kDeadzone + std::max(1, int(std::lround(std::fabs(share) * float(span))));
-    if (share < 0.0f) v = -v;
-    // the middle of the byte's range, so truncation lands on b either way
-    double f = (double(v + 128) + 0.5) / 127.0 - 1.0;
-    long raw = std::lround(f * 32767.5 - 0.5);
-    return int16_t(std::clamp(raw, long(-kStickMax), long(kStickMax)));
-}
-// named after the game's default controller layout, MOH Sharpshooter; another layout picked in the game's options
-// changes what the buttons do, not which buttons the keys press
+// The moves, the looks and the kGame keys press what the controller layout in use reads for their game action, so
+// they do the same in every layout picked in Controller Options. The other keys press the buttons of the game's
+// default layout, MOH Sharpshooter, which no layout changes.
 constexpr Target kActions[] = {
     {{"move_forward", "W"}, 16},
     {{"move_back", "S"}, 17},
@@ -106,16 +89,16 @@ constexpr Target kActions[] = {
     {{"strafe_right", "D"}, 19},
     {{"walk", "Shift"}, kWalk},
     {{"lean", "Alt"}, kLean},
-    {{"fire", "LMB"}, 7},
-    {{"aim_mode", "RMB"}, 6},
-    {{"action", "E,F"}, 0},
-    {{"change_weapon", "Q,Mouse4"}, 1},
-    {{"grenade_throw", "G"}, 2},
-    {{"jump", "Space"}, 3},
-    {{"reload", "R"}, 4},
-    {{"crouch", "C,Ctrl"}, 5},
-    {{"center_view", "Z"}, 14},
-    {{"melee_attack", "V,MMB"}, 15},
+    {{"fire", "LMB"}, kGame, padmap::kFire},
+    {{"aim_mode", "RMB"}, kGame, padmap::kAim},
+    {{"action", "E,F"}, kGame, padmap::kUse},
+    {{"change_weapon", "Q,Mouse4"}, kGame, padmap::kSwitch},
+    {{"grenade_throw", "G"}, kGame, padmap::kGrenade},
+    {{"jump", "Space"}, kGame, padmap::kJump},
+    {{"reload", "R"}, kGame, padmap::kReload},
+    {{"crouch", "C,Ctrl"}, kGame, padmap::kCrouch},
+    {{"center_view", "Z"}, kGame, padmap::kCenterView},
+    {{"melee_attack", "V,MMB"}, kGame, padmap::kMelee},
     {{"primary_weapon", "1"}, kFirstWeapon},
     {{"secondary_weapon", "2"}, kFirstWeapon - 1},
     {{"special_weapon", "3"}, kFirstWeapon - 2},
@@ -273,7 +256,16 @@ struct Held {
 
 bool Scoped() { return g_scoped && NowMs() - g_scoped_ms < kPlayMs; }
 
-Held PressActions(const Binds& binds, bool play, Pad& p) {
+// a game action as the port's controller layout reads it, else as the default layout does
+void PressGame(Pad& p, const padmap::PortMap& map, uint16_t action) {
+    if (!padmap::PressAction(p, map.source[action])) padmap::PressAction(p, padmap::DefaultMap().source[action]);
+}
+void PressAxis(Pad& p, const padmap::PortMap& map, uint16_t action, float share) {
+    if (!padmap::PressAxis(p, map.source[action], share, map.rescale))
+        padmap::PressAxis(p, padmap::DefaultMap().source[action], share);
+}
+
+Held PressActions(const Binds& binds, bool play, const padmap::PortMap& map, Pad& p) {
     Held held;
     // The wheel zooms while a sniper scope is up and steps through the weapons otherwise, so it can be bound to both;
     // its weapon steps are counted by notch in Keyboard. Other keys bound to either always act.
@@ -298,7 +290,7 @@ Held PressActions(const Binds& binds, bool play, Pad& p) {
         } else if (b == kLean) {
             if (play) {
                 held.lean = true;
-                p.analog[kAim] = 0xFF;
+                PressGame(p, map, padmap::kAim);
             }
         } else if (b <= kFirstWeapon && b > kFirstWeapon - kWeaponKeys) {
             if (play) held.weapons |= 1u << (kFirstWeapon - b);
@@ -310,6 +302,8 @@ Held PressActions(const Binds& binds, bool play, Pad& p) {
             continue;
         } else if (b >= kFirstMoveKey) {
             held.stick[b - kFirstMoveKey] = 1;
+        } else if (b == kGame) {
+            PressGame(p, map, kActions[i].game);
         } else if (b < kFirstButtonBit) {
             p.analog[b] = 0xFF;
         } else {
@@ -453,7 +447,9 @@ void Keyboard(Pad& p) {
     }
     bool play = Playing();
     bool fixed_down = std::any_of(std::begin(kFixed), std::end(kFixed), Down);
-    Held held = PressActions(binds, play, p);
+    padmap::PortMap map = padmap::Get(0);  // the keyboard is port 0's
+    if (!map.known) map = padmap::DefaultMap();
+    Held held = PressActions(binds, play, map, p);
     g_lean = held.lean;
     PressPause(held.pause, play, p);
     PressWeapons(held.weapons, held.cycle, WheelSteps(binds, play));
@@ -469,12 +465,13 @@ void Keyboard(Pad& p) {
     float speed = held.walk ? float(std::clamp(game::Opt().walk_speed, 10u, 100u)) / 100.0f : 1.0f;
     int move_x = stick[3] - stick[2];
     int move_y = stick[0] - stick[1];
-    // both axes at full speed would move diagonally 1.41 times as fast
+    // On foot the game sets the velocity from the two move actions with no length clamp (default.xbe 0xDD070), so
+    // both axes at full speed would move diagonally 1.41 times as fast. Forward and up are negative.
     if (move_x && move_y) speed *= 0.70710678f;
-    if (move_x) p.lx = MoveAxis(float(move_x) * speed);
-    if (move_y) p.ly = MoveAxis(float(move_y) * speed);
-    if (int x = stick[7] - stick[6]) p.rx = int16_t(x * kStickMax);
-    if (int y = stick[4] - stick[5]) p.ry = int16_t(y * kStickMax);
+    if (move_x) PressAxis(p, map, padmap::kStrafe, float(move_x) * speed);
+    if (move_y) PressAxis(p, map, padmap::kForward, -float(move_y) * speed);
+    if (int x = stick[7] - stick[6]) PressAxis(p, map, padmap::kTurn, float(x));
+    if (int y = stick[4] - stick[5]) PressAxis(p, map, padmap::kPitch, -float(y));
     if (fixed_down || held.used) SetKeyboard(true);
 }
 
