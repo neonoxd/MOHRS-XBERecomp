@@ -52,6 +52,13 @@ view of the 4:3 game. At 4:3 and FoV 70 the aspect is the game's. The frustum bu
 The first-person model's camera (`0xE33B0` copies the world camera with `0x834D0`) calls `SetFov` too and is
 recorded the same way.
 
+While the game is paused nothing calls `SetFov`, but the world is still drawn behind the pause screen. So that
+switching widescreen (or the output's shape) there shows at once, the record also keeps the widening applied to
+the tangent. `RefreshView`, at the start of the projection build (the `0x84290` / `0x76BE0` overrides), compares it
+with the current one; when they differ and the camera's tangents still have the recorded ratio, it scales the
+tangent and the recorded aspect by the change and clears the camera's frustum and culling flags (`+0x152`, `+0x153`)
+and sets its projection flag (`+0x154`), as `SetFov` does, so the game builds them again.
+
 ## HUD position
 
 HUD Options' **HUD Position** (`hud_edge`) and **HUD Offset** (`hud_offset`, 0 to 10, see [menus.md](menus.md))

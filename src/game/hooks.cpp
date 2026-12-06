@@ -369,6 +369,7 @@ X86_FUNC(sub_00082E50) {
 }
 X86_EXTERN_FUNC(__imp__sub_00084290);
 X86_FUNC(sub_00084290) {
+    game::RefreshView(R32(ctx.ecx + 0xE4));  // widescreen switched while paused (docs/widescreen.md)
     game::PlayerNearPlane near(R32(ctx.ecx + 0xE4), kPlayers, 0x1FC658, 0x1150);
     __imp__sub_00084290(ctx, base);
 }

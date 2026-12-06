@@ -19,6 +19,11 @@ float FrameWidening();
 // Widens the across tangent and records the aspect the camera's projection is to be built with (ViewAspect).
 void WidenView(uint32_t camera);
 
+// before the view's projection build (default.xbe 0x84290, moh3rdc.xbe 0x76BE0): a camera whose SetFov has not run
+// since widescreen or the frame's shape changed (the paused game's) gets the new widening, and its projection and
+// frustum are built again
+void RefreshView(uint32_t camera);
+
 // [[hook]] before the view's projection build calls the renderer (default.xbe 0x843DB, moh3rdc.xbe 0x76D2B): the
 // aspect WidenView recorded for the view's camera in place of the game's angle ratio
 void ProjectionAspect(X86Context& ctx);

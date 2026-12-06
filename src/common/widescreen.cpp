@@ -32,8 +32,14 @@ constexpr uint32_t kTanDown = 0x44;
 // camera -> the aspect its projection is built with (ViewAspect), recorded at its SetFov, and its tangents' ratio
 // then (the FoV setting scales both), so an entry left by another camera at the same address is not used
 struct ViewShape {
-    float aspect, tangents;
+    float aspect, tangents, widen;  // widen: what the across tangent was multiplied by
 };
+
+constexpr uint32_t kFrustumBuilt = 0x152;     // set by the frustum build (0x82E50), cleared by SetFov
+constexpr uint32_t kCullBuilt = 0x153;        // the frustum moved to the camera's place (0x837D0), cleared by SetFov
+constexpr uint32_t kProjectionDirty = 0x154;  // set by SetFov, the projection build (0x84290) rebuilds and clears it
+
+float CurrentWidening() { return app::Widescreen() ? FrameWidening() : 1.0f; }
 std::mutex g_aspects_lock;
 std::unordered_map<uint32_t, ViewShape> g_aspects;
 constexpr uint32_t kZAlways = 0x207;  // NV2A depth function
@@ -199,7 +205,7 @@ float FrameWidening() { return app::FrameAspect() / (4.0f / 3.0f); }
 void WidenView(uint32_t camera) {
     if (!camera) return;
     float& across = G<float>(camera + kTanAcross);
-    float widen = app::Widescreen() ? FrameWidening() : 1.0f;
+    float widen = CurrentWidening();
     float down = G<float>(camera + kTanDown);
     float aspect = ViewAspect(std::atan(across), std::atan(down), widen);
     across *= widen;
@@ -209,7 +215,27 @@ void WidenView(uint32_t camera) {
         return;
     }
     if (g_aspects.size() >= 64 && !g_aspects.count(camera)) g_aspects.clear();
-    g_aspects[camera] = {aspect, across / down};
+    g_aspects[camera] = {aspect, across / down, widen};
+}
+
+void RefreshView(uint32_t camera) {
+    if (!camera) return;
+    float widen = CurrentWidening();
+    float& across = G<float>(camera + kTanAcross);
+    float down = G<float>(camera + kTanDown);
+    if (!(down > 0.0f)) return;
+    std::lock_guard<std::mutex> lock(g_aspects_lock);
+    auto it = g_aspects.find(camera);
+    if (it == g_aspects.end()) return;
+    ViewShape& shape = it->second;
+    if (widen == shape.widen) return;
+    if (std::abs(across / down - shape.tangents) > shape.tangents * 1e-3f) return;  // not the view recorded
+    float change = widen / shape.widen;
+    across *= change;
+    shape = {shape.aspect * change, shape.tangents * change, widen};
+    G<uint8_t>(camera + kFrustumBuilt) = 0;
+    G<uint8_t>(camera + kCullBuilt) = 0;
+    G<uint8_t>(camera + kProjectionDirty) = 1;
 }
 
 void ProjectionAspect(X86Context& ctx) {
