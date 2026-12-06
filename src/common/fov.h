@@ -19,6 +19,17 @@ inline float FovTangentScale(uint32_t degrees) {
     return std::tan(float(degrees) * kHalfDegrees) / std::tan(float(kDefaultFov) * kHalfDegrees);
 }
 
+// The aspect a camera's projection is built with. The view's projection build (default.xbe 0x84290) passes the
+// renderer (0x1743A0) the full across angle and H/V, the ratio of the full angles, and the renderer scales x by
+// cot(H/2) and y by cot(H/2) * aspect. For the game's own angles (35 and 26.25 degrees half) that is 4:3 and the 4:3
+// frame keeps its shape. Our wider tangents would change that ratio and with it the shape (taller view, flatter
+// picture), so the projection gets the game's own ratio from SetFov's half angles, times the frame's widening: x is
+// then cot of the widened angle and y the game's own.
+inline float ViewAspect(float half_across, float half_down, float widen) {
+    if (!(half_across > 0.0f) || !(half_down > 0.0f) || !(widen > 0.0f)) return 0.0f;
+    return half_across / half_down * widen;
+}
+
 // After SetFov and the widescreen correction. Only the registered players' world cameras are adjusted.
 void AdjustPlayerFov(uint32_t camera, uint32_t players, uint32_t count_address, uint32_t camera_offset);
 

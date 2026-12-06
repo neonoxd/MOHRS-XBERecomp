@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "app/app.h"
+#include "common/fov.h"
 #include "common/options.h"
 #include "gpu/ext.h"
 #include "gpu/shaders.h"
@@ -26,6 +27,15 @@ namespace game {
 namespace {
 
 constexpr uint32_t kTanAcross = 0x40;
+constexpr uint32_t kTanDown = 0x44;
+
+// camera -> the aspect its projection is built with (ViewAspect), recorded at its SetFov, and its tangents' ratio
+// then (the FoV setting scales both), so an entry left by another camera at the same address is not used
+struct ViewShape {
+    float aspect, tangents;
+};
+std::mutex g_aspects_lock;
+std::unordered_map<uint32_t, ViewShape> g_aspects;
 constexpr uint32_t kZAlways = 0x207;  // NV2A depth function
 constexpr uint32_t kHudTag = 0x48554431;  // State::tag of the gameplay HUD's draws ("HUD1")
 
@@ -187,7 +197,38 @@ private:
 float FrameWidening() { return app::FrameAspect() / (4.0f / 3.0f); }
 
 void WidenView(uint32_t camera) {
-    if (camera && app::Widescreen()) G<float>(camera + kTanAcross) *= FrameWidening();
+    if (!camera) return;
+    float& across = G<float>(camera + kTanAcross);
+    float widen = app::Widescreen() ? FrameWidening() : 1.0f;
+    float down = G<float>(camera + kTanDown);
+    float aspect = ViewAspect(std::atan(across), std::atan(down), widen);
+    across *= widen;
+    std::lock_guard<std::mutex> lock(g_aspects_lock);
+    if (!(aspect > 0.0f) || !(down > 0.0f)) {
+        g_aspects.erase(camera);
+        return;
+    }
+    if (g_aspects.size() >= 64 && !g_aspects.count(camera)) g_aspects.clear();
+    g_aspects[camera] = {aspect, across / down};
+}
+
+void ProjectionAspect(X86Context& ctx) {
+    // before the renderer's projection call: [esp] the full across angle in degrees, [esp+4] the aspect (H/V),
+    // [esp+8] and [esp+0xC] near and far; the view in esi, its camera at [view + 0xE4]
+    uint32_t camera = kernel::R32(ctx.esi + 0xE4);
+    if (!camera) return;
+    float down = G<float>(camera + kTanDown);
+    if (!(down > 0.0f)) return;
+    float tangents = G<float>(camera + kTanAcross) / down;
+    ViewShape shape{};
+    {
+        std::lock_guard<std::mutex> lock(g_aspects_lock);
+        auto it = g_aspects.find(camera);
+        if (it == g_aspects.end()) return;
+        shape = it->second;
+    }
+    if (std::abs(tangents - shape.tangents) > shape.tangents * 1e-3f) return;
+    G<float>(ctx.esp + 4) = shape.aspect;
 }
 
 void MovieScale(X86Context& ctx) {

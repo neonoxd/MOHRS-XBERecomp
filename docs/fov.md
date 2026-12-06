@@ -11,8 +11,9 @@ its Hor+ widening to the output's shape afterwards ([widescreen.md](widescreen.m
 | 110 | 110° | 124.59° | 137.00° |
 
 Applies to the player world cameras in both executables, including split-screen players. Both projection tangents
-are scaled by `tan(fov/2) / tan(70°/2)`, which keeps the aspect and the game's zoom ratios: aiming and scopes still
-make their native FoV changes and get the same multiplier. Mouse sensitivity and the player's zoom/FoV fields are
+are scaled by `tan(fov/2) / tan(70°/2)`, which keeps the game's zoom ratios: aiming and scopes still make their
+native FoV changes and get the same multiplier. The projection's aspect stays the game's own (4:3 on the 4:3 frame),
+not the ratio of the scaled angles, see [widescreen.md](widescreen.md#projection). Mouse sensitivity and the player's zoom/FoV fields are
 unchanged. HUD, menus, the menu/cinematic camera and the temporary first-person-model projection are excluded by
 checking the camera against the player registry; scripted first-person sequences on the player's world camera get
 the selected FoV. There is no separate viewmodel FoV.
@@ -52,6 +53,8 @@ cmd /c "tools\dev.bat clang++ -std=c++20 -Isrc tests/fov_test.cpp -o re/fov_test
 ```
 
 Covers default identity, bounds, requested hip FoV, projection aspect, finite widescreen angles and zoom ratios for
-several aimed/scoped values, and that the scaled near plane is never wider or taller than the original.
+several aimed/scoped values, that the scaled near plane is never wider or taller than the original, and, on a model
+of the renderer's projection, that the picture keeps its shape on the shown frame from 4:3 to 32:9 at every FoV and
+that widescreen keeps the original vertical view.
 `MOHRS_FOV_TRACE=1` logs the horizontal and vertical angles before and after the adjustment once a second (`tools/fps_probe.ps1 -Fov 90` sets the FoV for a probe). Not covered: aiming, scopes,
 mounted guns and two-controller split screen in game.

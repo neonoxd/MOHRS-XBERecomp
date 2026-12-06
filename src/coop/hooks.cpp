@@ -231,6 +231,10 @@ X86_FUNC(sub_000754F0) {
     game::AdjustPlayerFov(camera, kPlayers, 0x1F54B8, 0x1230);
 }
 
+// the view's projection build 0x76BE0: [[hook]] 0x76D2B before its renderer call gives the projection the aspect
+// recorded at SetFov, so widening the view does not change the picture's shape (docs/widescreen.md)
+void ProjectionAspect(X86Context& ctx, uint8_t*) { game::ProjectionAspect(ctx); }
+
 // the movie player (docs/widescreen.md): [[hook]] 0xF4E82 sets its scales for the widened frame
 void MovieScale(X86Context& ctx, uint8_t*) { game::MovieScale(ctx); }
 X86_EXTERN_FUNC(__imp__sub_000F4C80);

@@ -18,6 +18,7 @@ setting changes; resizing a window does not change the shape, the picture is fit
 |---|---|---|
 | Presentation | `BlitFrame`, `sdk/runtime/gpu/d3d12.cpp` | the frame fitted into the window at `FrameAspect` |
 | 3D view | `WidenView`, after `SetFov` (default.xbe `0x82BA0`, moh3rdc.xbe `0x754F0`) | the camera's horizontal tangent (`+0x40`) times `widen`, vertical kept (Hor+) |
+| 3D projection's aspect | `ProjectionAspect`, `[[hook]]` before the renderer call in the projection build | the game's own angle ratio times `widen`, see below |
 | HUD, text, menus | `Hud::ScreenX`, `src/common/widescreen.cpp` | 2D draws on the frame squeezed toward the centre by `1/widen`, so they keep their shape in the middle 4:3 |
 | Full-screen masks | `Hud::Decoded` | textures with an opaque black border (the sniper scope) keep their shape, the border fills the sides |
 | Menu mouse, overlays, cursor | `menu_pointer.h`, `game_info.cpp`, `quick_save.cpp`, `software_cursor.cpp` | placed on the same fitted picture |
@@ -26,6 +27,30 @@ The squeeze leaves a vertex on the frame's left or right edge where it is, so fu
 the cinematic letterbox bars, fades) stay full width.
 
 The player camera's near plane is pulled in while the view is widened, see [fov.md](fov.md).
+
+## Projection
+
+The view's projection build (default.xbe `0x84290`, moh3rdc.xbe `0x76BE0`, camera at `[view + 0xE4]`) does not
+use the camera's vertical tangent. It passes the renderer (default.xbe `0x1743A0`, moh3rdc.xbe `0x16D770`) the full
+horizontal angle `H = 2 atan(+0x40)` in degrees and `aspect = H / V`, the ratio of the full angles
+(`V = 2 atan(+0x44)`). The renderer scales x by `cot(H/2)` and y by `cot(H/2) * aspect`. It keeps the angle and
+the aspect at `+0x130` / `+0x134` and builds them again when the viewport changes (`0x174860`).
+
+The player's own view is `SetFov(35, 26.25)` degrees half, so `aspect` is 4/3 and the 4:3 frame has square pixels.
+A wider tangent raises `H / V` by less than its own factor (86.07 / 52.5 = 1.64 at 16:9, not 1.78), so the y scale
+drops: the picture is flattened and the vertical view grows (55.4 to 59.3 degrees at 16:9). Scaling both tangents
+for the FoV setting changes the ratio too.
+
+`WidenView` records each camera's aspect, `ViewAspect` (`src/common/fov.h`): its `SetFov` half angles' ratio times
+`widen`, with the camera's tangent ratio after the change. The `[[hook]]` `ProjectionAspect` at the renderer call
+(default.xbe `0x843DB`, moh3rdc.xbe `0x76D2B`; `[esp]` the angle, `[esp+4]` the aspect, `[esp+8]` / `[esp+0xC]`
+near and far, `esi` the view) puts that aspect in place while the camera's tangents still have the recorded ratio.
+x is then `cot` of the widened angle and y the game's own, so the shown frame keeps square pixels and the vertical
+view of the 4:3 game. At 4:3 and FoV 70 the aspect is the game's. The frustum build (`0x82E50`, moh3rdc.xbe
+`0x757A0`) reads the tangents themselves and is not changed.
+
+The first-person model's camera (`0xE33B0` copies the world camera with `0x834D0`) calls `SetFov` too and is
+recorded the same way.
 
 ## HUD position
 

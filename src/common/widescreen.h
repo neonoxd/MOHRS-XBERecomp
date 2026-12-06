@@ -15,8 +15,13 @@ namespace game {
 float FrameWidening();
 
 // after the camera's SetFov(half width, half height) (default.xbe 0x82BA0): its half angles in radians go in as their
-// tangents at +0x40 (across) and +0x44 (down), which the projection and the view frustum's planes are built from
+// tangents at +0x40 (across) and +0x44 (down), which the projection and the view frustum's planes are built from.
+// Widens the across tangent and records the aspect the camera's projection is to be built with (ViewAspect).
 void WidenView(uint32_t camera);
+
+// [[hook]] before the view's projection build calls the renderer (default.xbe 0x843DB, moh3rdc.xbe 0x76D2B): the
+// aspect WidenView recorded for the view's camera in place of the game's angle ratio
+void ProjectionAspect(X86Context& ctx);
 
 // the renderer extension that squeezes the 2D draws; before the renderer starts
 void StartWidescreen();

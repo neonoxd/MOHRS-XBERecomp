@@ -562,6 +562,11 @@ call = "RefireTime"
 at = 0xFC372
 call = "MovieScale"
 
+# src/common/widescreen.h: the view's projection build, before its renderer call ([esp+4] the aspect, esi the view)
+[[hook]]
+at = 0x843DB
+call = "ProjectionAspect"
+
 # Keep Bodies (src/common/keep_bodies.h): the record destroy 0x4F990 at its model's removal (mov ecx, [esi+0xF8];
 # push ecx; mov ecx, world; call ...; esi the record); true goes past the removal, deactivation and free of the model
 [[hook]]
