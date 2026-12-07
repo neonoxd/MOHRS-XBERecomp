@@ -260,6 +260,7 @@ std::vector<uint8_t> AddExitEntry(const uint8_t* data, size_t size) {
     const char* pattern;
     const char* above;
     const char* last;
+    bool confirm = p.Name() == "LoadRestart.fng";
     if (p.Name() == kMainMenu) {
         // Online Multiplayer under Multiplayer is hidden and disabled by the screen's setup (0x12B5E0), so the entry
         // takes its place
@@ -284,10 +285,27 @@ std::vector<uint8_t> AddExitEntry(const uint8_t* data, size_t size) {
     e.SetGuid(p.NextGuid());
     e.SetText("Exit to Desktop", "EXIT_TO_DESKTOP");
     e.Move(0.0f, y - e.Y());
-    if (!e.SetAnswer(kPressed, kToGame, feng::Hash(kExitMessage))) return {};
+    if (confirm) {
+        // Exit to Shell's press (0x2C0, then ConfirmQuit.fng opened) with the confirmation made for this entry
+        e.SetPathFile(kConfirmExit);
+    } else if (!e.SetAnswer(kPressed, kToGame, feng::Hash(kExitMessage))) {
+        return {};
+    }
     // the highlight, press and choreography messages reach it too
     p.AddTarget(like, e.Guid());
     p.objects.insert(p.objects.begin() + at + 1, e);
+    return p.Write();
+}
+
+std::vector<uint8_t> MakeConfirmExit(const uint8_t* data, size_t size) {
+    std::optional<feng::Package> parsed = feng::Package::Parse(data, size);
+    if (!parsed || parsed->Name() != kConfirmPattern) return {};
+    feng::Package& p = *parsed;
+    feng::Object* yes = p.Find("Yes text");
+    static const uint32_t kPressed = feng::Hash("Button_Pressed");
+    constexpr uint32_t kToGame = 2;
+    if (!yes || !yes->SetAnswer(kPressed, kToGame, feng::Hash(kExitMessage))) return {};
+    p.SetName(kConfirmExit, Folder(p.Path()) + kConfirmExit);
     return p.Write();
 }
 

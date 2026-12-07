@@ -381,7 +381,8 @@ static void ExitEntry(const fs::path& file) {
         }
     }
     Check(!shell || keys > 0, "the main menu entry's scripts set its position");
-    // a press is one response: the message on to the game (type 2)
+    // in the main menu a press is one response: the message on to the game (type 2); in the exit page Exit to
+    // Shell's press, opening the Exit to Desktop confirmation
     const feng::Chunk* answers = nullptr;
     for (const feng::Chunk& c : e->chunks)
         if (c.tag == 0x5267734D) answers = &c;  // MsgR
@@ -393,17 +394,53 @@ static void ExitEntry(const fs::path& file) {
         if (f.tag != feng::Tag2("Mi")) continue;
         lit |= U32(f.data, 0) == highlight;
         if (U32(f.data, 0) != pressed) continue;
+        found = true;
+        if (!shell) {
+            bool opens = false;
+            for (size_t j = i + 1; j < answers->fields.size() && answers->fields[j].tag != feng::Tag2("Mi"); j++) {
+                const feng::Field& r = answers->fields[j];
+                if (r.tag != feng::Tag2("Rs")) continue;
+                std::string path(reinterpret_cast<const char*>(r.data.data()));
+                opens = path.size() > std::strlen(game::menu::kConfirmExit) &&
+                        path.ends_with(std::string("\\") + game::menu::kConfirmExit);
+            }
+            Check(opens, "press opens the exit confirmation");
+            continue;
+        }
         Check(i + 4 < answers->fields.size() && U32(answers->fields[i + 1].data, 0) == 1 &&
                   U32(answers->fields[i + 2].data, 0) == 2 &&
                   U32(answers->fields[i + 3].data, 0) == feng::Hash(game::menu::kExitMessage) &&
                   (i + 5 == answers->fields.size() || answers->fields[i + 5].tag == feng::Tag2("Mi")),
               "press sends the exit message");
-        found = true;
     }
     Check(found && lit, "press and highlight answers");
     Check(game::menu::AddExitEntry(made.data(), made.size()).empty(), "exit entry cannot be added twice");
     Check(shell || !game::menu::AddPauseTabs(made.data(), made.size()).empty(), "the exit page keeps its mouse tabs");
     std::printf("%s: exit to desktop at y %.0f\n", file.string().c_str(), e->Y());
+}
+
+static void ConfirmExit(const fs::path& file) {
+    std::vector<uint8_t> d = Read(file);
+    std::optional<feng::Package> before = feng::Package::Parse(d.data(), d.size());
+    std::vector<uint8_t> made = game::menu::MakeConfirmExit(d.data(), d.size());
+    Check(!made.empty(), "exit confirmation not made: " + file.string());
+    Save(file, game::menu::kConfirmExit, made);
+    std::optional<feng::Package> p = feng::Package::Parse(made.data(), made.size());
+    Check(p && p->Write() == made, "exit confirmation round trip");
+    Check(p->Name() == game::menu::kConfirmExit, "exit confirmation named");
+    Check(p->objects.size() == before->objects.size(), "the same objects");
+    const feng::Object* yes = p->Find("Yes text");
+    const feng::Chunk* answers = nullptr;
+    for (const feng::Chunk& c : yes->chunks)
+        if (c.tag == 0x5267734D) answers = &c;  // MsgR
+    Check(answers != nullptr, "yes answers");
+    bool sends = false;
+    for (size_t i = 0; i + 3 < answers->fields.size(); i++)
+        if (answers->fields[i].tag == feng::Tag2("Mi") && U32(answers->fields[i].data, 0) == feng::Hash("Button_Pressed"))
+            sends = U32(answers->fields[i + 1].data, 0) == 1 && U32(answers->fields[i + 2].data, 0) == 2 &&
+                    U32(answers->fields[i + 3].data, 0) == feng::Hash(game::menu::kExitMessage);
+    Check(sends, "yes sends the exit message");
+    std::printf("%s: exit to desktop confirmation\n", file.string().c_str());
 }
 
 int main(int argc, char** argv) {
@@ -429,6 +466,7 @@ int main(int argc, char** argv) {
             PauseTabs(f.path());
             if (name == game::menu::kSummary) MissionTime(f.path());
             if (name == game::menu::kMainMenu || name == "LoadRestart.fng") ExitEntry(f.path());
+            if (name == game::menu::kConfirmPattern) ConfirmExit(f.path());
             if (name == game::menu::kControllerScreen) AimRow(f.path());
             if (name == game::menu::kAudioShell || name == game::menu::kAudioPause) AudioRow(f.path());
             if (name == "HUD.fng") {

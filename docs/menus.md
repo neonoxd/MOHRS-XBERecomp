@@ -413,8 +413,9 @@ the game's heap (`0x112F20`).
 ## Exit to Desktop
 
 The shell's main menu (`Single_Multiplayer_selection.fng`, titled MAIN MENU) and the pause screen's Exit page
-(`LoadRestart.fng`, single player and co-op) end with an **Exit to Desktop** entry, which closes the game at once with no confirmation, as the window's close
-button does (`WM_CLOSE`: the window goes, the message loop ends, the kernel shuts down).
+(`LoadRestart.fng`, single player and co-op) end with an **Exit to Desktop** entry, which closes the game as the
+window's close button does (`WM_CLOSE`: the window goes, the message loop ends, the kernel shuts down). The main
+menu's closes at once; the Exit page's first asks the question Exit to Shell asks, with No focused.
 
 - `menu::AddExitEntry` (`src/common/options_package.cpp`) copies an entry one row pitch under the last one: in the
   main menu Multiplayer under it (pitch 53, y 78), in the Exit page Exit to Shell under it (pitch 40, y 10). The
@@ -427,9 +428,17 @@ button does (`WM_CLOSE`: the window goes, the message loop ends, the kernel shut
   Desktop`, label `EXIT_TO_DESKTOP`, not in the string tables) and is added to the pattern's target lists, so it
   gets the highlight and choreography messages. Its `Button_Pressed` answer is one response, type 2 with
   `MOHRS Exit To Desktop`'s hash as its value, which the answer lookup (`0x93370`) queues to the game with target
-  `0xFFFFFFFF`. The pattern's own press (opening an overlay, or Exit to Shell's `0x2C0` and `ConfirmQuit.fng`) is
-  dropped (the main menu's entries answer it with their flash script, `0x9A9CCA68`). Up and
-  down reach it by the directional search like any button, the mouse by its text.
+  `0xFFFFFFFF`. In the main menu that is its whole press: the pattern's own (opening an overlay) is dropped (the
+  main menu's entries answer it with their flash script, `0x9A9CCA68`). In the Exit page the copy keeps Exit to
+  Shell's press, response `0x2C0` then `0x200` opening a package by path, with the path's file name changed to
+  `ConfirmDesktop.fng`. Up and down reach it by the directional search like any button, the mouse by its text.
+- `ConfirmDesktop.fng` is made by `menu::MakeConfirmExit` from the pause archive's `ConfirmQuit.fng`: the same
+  objects and texts (`ARE_YOU_SURE_YOU_WANT_TO_QUIT?`, `CONFIRM_QUIT_RESTART_PROGRESS`, Yes, No), the package's start
+  answer focusing No (`0x100`, No's GUID `0xC7D`), back and No closing it (`0x2C1`). Only Yes changes: its
+  `Button_Pressed` answer, in the game's `0x2` with `0x02E8A47C` (the quit to the shell), becomes `0x2` with
+  `MOHRS Exit To Desktop`'s hash. `MenuFile` gives the archive lookup `ConfirmQuit.fng` for it and serves the copy;
+  without the copy the lookup returns 0 rather than the game's own package, whose Yes would quit to the shell.
+  `MenuScreen` gives the screen factory `ConfirmQuit.fng`'s name, so it gets that package's handler.
 - `MenuMessage` (`src/common/options_menu.cpp`) runs at the FEng message queue's entry and posts `WM_CLOSE` to the
   game window when the message is that hash, once.
 
@@ -438,6 +447,7 @@ button does (`WM_CLOSE`: the window goes, the message loop ends, the kernel shut
 | FEng message queue (thiscall engine: message, source object, package, target, input mask; ret 0x14) | `0x93260` | `0x85BC0` |
 | Message answer's responses (type 2: the value queued with target `0xFFFFFFFF`) | `0x93370` | `0x85CD0` |
 | Main menu handler's event (Setup First Menu hides Online Multiplayer) | `0x12B5E0` | `0x125BD0` |
+| Screen factory (cdecl package name; ConfirmQuit.fng's handler, vtable) | `0x120F00` (`0x1ED420`) | `0x11B1B0` (`0x1E62F0`) |
 
 ## Mission time
 

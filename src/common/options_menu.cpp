@@ -279,7 +279,7 @@ Made g_made[] = {{menu::kScreen, false}, {menu::kScreen, true}, {menu::kCheatsSc
                  {"MPLeaderBoard.fng", true, true}, {"MPLoadRestart.fng", true, true},
                  {menu::kSummary, true}, {menu::kHudScreen, false}, {menu::kHudScreen, true},
                  {menu::kControllerScreen, false}, {menu::kControllerScreen, true},
-                 {menu::kAudioShell, false}, {menu::kAudioPause, true}};
+                 {menu::kAudioShell, false}, {menu::kAudioPause, true}, {menu::kConfirmExit, true}};
 
 // strings for one call into the game; the same few each time, so kept (src/common/guest_block.h)
 uint32_t Text(const std::string& s) {
@@ -390,6 +390,14 @@ const Screen kScreens[] = {{menu::kPcOptions, nullptr, menu::kRows, Save, Confir
 const Screen* ScreenNamed(const std::string& name) {
     for (const Screen& screen : kScreens)
         if (EqualNoCase(name, screen.spec.file)) return &screen;
+    return nullptr;
+}
+
+// the archive's package a made screen is copied from and whose handler it gets: HUD.fng for the screens above,
+// ConfirmQuit.fng for the Exit to Desktop confirmation; null for the others
+const char* PatternOf(const std::string& name) {
+    if (ScreenNamed(name)) return "HUD.fng";
+    if (EqualNoCase(name, menu::kConfirmExit)) return menu::kConfirmPattern;
     return nullptr;
 }
 
@@ -765,7 +773,8 @@ void MenuFile(X86Context& ctx, uint8_t* base, GuestFunction original) {
     }
     // the archive's own file: the screen's pattern or the list
     const Screen* screen = ScreenNamed(made->name);
-    if (screen) W32(esp + 8, Text("HUD.fng"));
+    const char* pattern = PatternOf(made->name);
+    if (pattern) W32(esp + 8, Text(pattern));
     original(ctx, base);
     W32(esp + 8, path);
     if (made->data.empty() && ctx.eax) {
@@ -792,6 +801,8 @@ void MenuFile(X86Context& ctx, uint8_t* base, GuestFunction original) {
             modified = menu::AddExitEntry(data, size);
             // the pause page still gets its mouse tabs without it
             if (modified.empty() && made->tabs) modified.assign(data, data + size);
+        } else if (EqualNoCase(file, menu::kConfirmExit)) {
+            modified = menu::MakeConfirmExit(data, size);
         } else if (EqualNoCase(file, "Preferences.fng")) {
             // single player and co-op: PC Options, then Cheats under it
             modified = menu::AddEntry(data, size);
@@ -814,21 +825,22 @@ void MenuFile(X86Context& ctx, uint8_t* base, GuestFunction original) {
         va = made->block.Hold(made->data, &fresh);
         if (fresh && made->copies++) LOGR("Menus: %s copied again, a quick load took the last copy", file.c_str());
     }
-    // the stock list when its entry could not be added; no screen without a pattern
+    // the stock list when its entry could not be added; no screen without a pattern (nor ConfirmQuit.fng's Yes,
+    // which would quit to the shell)
     if (va) ctx.eax = va;
-    else if (screen) ctx.eax = 0;
+    else if (pattern) ctx.eax = 0;
 }
 
 void MenuScreen(X86Context& ctx, uint8_t* base, GuestFunction original) {
     uint32_t esp = ctx.esp;
     uint32_t name = R32(esp + 4);
-    bool ours = ScreenNamed(kernel::ReadCString(name, 64)) != nullptr;
+    const char* pattern = PatternOf(kernel::ReadCString(name, 64));
     // MOHRS_MENU_TRACE: every screen the game makes, by package name (test runs)
     static const bool trace = std::getenv("MOHRS_MENU_TRACE") != nullptr;
     if (trace) LOGR("menu trace: screen %s", kernel::ReadCString(name, 64).c_str());
-    if (ours) W32(esp + 4, Text("HUD.fng"));
+    if (pattern) W32(esp + 4, Text(pattern));
     original(ctx, base);
-    if (ours) W32(esp + 4, name);
+    if (pattern) W32(esp + 4, name);
 }
 
 void MenuEvent(X86Context& ctx, uint8_t* base, GuestFunction original, const MenuCalls& calls) {

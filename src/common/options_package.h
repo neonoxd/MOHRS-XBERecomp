@@ -87,13 +87,20 @@ std::vector<uint8_t> AddAudioRow(const uint8_t* data, size_t size);
 
 // Exit to Desktop as the last entry of the shell's main menu (Single_Multiplayer_selection.fng, titled MAIN MENU: a
 // copy of Multiplayer under it) and of the pause screen's exit page (LoadRestart.fng, a copy of Exit to Shell under
-// it), a row pitch down. A press
-// sends kExitMessage on to the game (response type 2), which the FEng message queue's hook takes
-// (src/common/options_menu.h). Empty for other packages, on failure or when the package has it already.
+// it), a row pitch down. In the main menu a press sends kExitMessage on to the game (response type 2), which the FEng
+// message queue's hook takes (src/common/options_menu.h). In the exit page a press opens kConfirmExit as Exit to
+// Shell opens its confirmation. Empty for other packages, on failure or when the package has it already.
 inline constexpr char kMainMenu[] = "Single_Multiplayer_selection.fng";
 inline constexpr char kExitEntry[] = "Exit to Desktop button";
 inline constexpr char kExitMessage[] = "MOHRS Exit To Desktop";
 std::vector<uint8_t> AddExitEntry(const uint8_t* data, size_t size);
+
+// the exit page's Exit to Desktop confirmation: Exit to Shell's (ConfirmQuit.fng, next to LoadRestart.fng) with its
+// texts, No focused first, and Yes sending kExitMessage on to the game instead of the game's quit. Empty for other
+// packages or on failure.
+inline constexpr char kConfirmExit[] = "ConfirmDesktop.fng";
+inline constexpr char kConfirmPattern[] = "ConfirmQuit.fng";
+std::vector<uint8_t> MakeConfirmExit(const uint8_t* data, size_t size);
 
 // Direct mouse tab transitions, cloned from each pause page's native left/right cleanup response.
 // Empty for packages other than pause pages, or when a native transition could not be found.

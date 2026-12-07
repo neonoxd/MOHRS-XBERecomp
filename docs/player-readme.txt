@@ -72,8 +72,9 @@ The arrow keys also move, Enter confirms, Backspace goes back, and so does Escap
 save screens (in the pause menu Escape resumes). Gameplay bindings can be changed in PC Options (below) or in
 the [keys] table of settings.toml.
 
-Exit to Desktop, the last entry of the main menu and of the pause screen's Exit page, closes the game at once,
-as the window's close button does. Progress since the last save is lost.
+Exit to Desktop, the last entry of the main menu and of the pause screen's Exit page, closes the game as the
+window's close button does: from the main menu at once, from the pause screen after the same "Are you sure"
+question as Exit to Shell. Progress since the last save is lost.
 
 
 Settings
