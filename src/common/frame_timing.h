@@ -99,6 +99,13 @@ void ParticleDrag(float& keep, float seconds);
 // ten free slots silently fails to spawn (1_1's floor-fire burst, a level-script spawn, failed at 60 FPS). True at most
 // once per console frame (1/30 s) per weapon.
 bool MuzzlePuffFrame(uint32_t weapon);
+// A soldier model's contact handler (default 0xE51E0, co-op 0xDD370; default vtable 0x1E99A0 slot 9) posts message
+// 0xAB to the model's script at once (default 0xE5393, co-op 0xDD523) when a dead body touches a steep surface
+// (normal z at most 0.642) and no floor. A balcony death's script answers by restarting BalconyDeath:HitGround, whose
+// first frame plays a gunshot. Above 60 FPS the body never slid off: the restart came every frame, the shot about
+// 350 times a second, for good. DeadContactPost is false at most once per console frame (1/30 s) per model; true
+// skips the post (the model's +0x222 cleared, as a post does).
+bool DeadContactPost(X86Context& ctx);
 // A weapon's state update (default 0x151320, co-op 0x14A6A0; thiscall (time, no-fire flag), ret 8), once a frame for
 // every weapon (players, mounted guns, NPCs), either counts its refire timer (+0x300, co-op +0x310) down by the time
 // or, at zero or below, fires (0x1506C0, co-op 0x149A90), which adds the refire ticks to the timer: never both in one

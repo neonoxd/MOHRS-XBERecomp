@@ -520,6 +520,15 @@ at = 0x6FB74
 call = "AnimEventFirstScan"
 on_true = 0x6FB0D
 
+# A dead soldier's model touching a steep surface and no floor posts 0xAB to its script at once from the contact
+# handler 0xE51E0, every frame it touches (docs/frame-timing.md). A balcony death restarts its HitGround animation for
+# each one, and its first frame is a gunshot: above 60 FPS the body never slid off and the shot never stopped. At most
+# one post per console frame per model; the others go to the handler's return.
+[[hook]]
+at = 0xE5393
+call = "DeadContactPost"
+on_true = 0xE5571
+
 # A mounted gun's firing kick adds an oscillator times 0.006 (gun) or 0.02 (seat) to the gun's place each frame,
 # so more frames pile it up into a violent shake (docs/frame-timing.md): run it once per console frame, skipping
 # it in between, with the time since its last run in the oscillator's step.

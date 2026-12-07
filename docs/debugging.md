@@ -187,7 +187,7 @@ caller. The lookup has 20 callers in default.xbe.
 | `MOHRS_STEP_TRACE=x,y,radius` | movement steps (`0xE0E50`) and collision resolves (`0xD8260`) near a point |
 | `MOHRS_WATCH=<from>-<to>:<addr>:<bytes>,...` | each dword's summed changes over a window; `MOHRS_SERIES=<addr>:<n>,...` prints floats every frame of it |
 | `MOHRS_HANG_TRACE=<seconds>` | every guest thread's stack pointer and stack code addresses, periodically; `MOHRS_HANG_HANDLES=<hex>,...` adds object types and signal state, `MOHRS_HANG_DUMP=[*]<addr>:<bytes>,...` memory |
-| `MOHRS_*_EVERY_FRAME` (`SCRIPT`, `SHAKE`, `PARTICLE_DRAG`, `PUFF`, `BOT`) | old per-frame behaviour of a [frame timing](frame-timing.md) fix |
+| `MOHRS_*_EVERY_FRAME` (`SCRIPT`, `SHAKE`, `PARTICLE_DRAG`, `PUFF`, `BOT`, `CONTACT`) | old per-frame behaviour of a [frame timing](frame-timing.md) fix |
 
 `MOHRS_CONTACT_TRACE` and `MOHRS_STEP_TRACE` override game functions, so the DLL must be relinked after the
 executable for them to take effect.

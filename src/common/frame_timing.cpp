@@ -321,6 +321,20 @@ bool MuzzlePuffFrame(uint32_t weapon) {
     return true;
 }
 
+bool DeadContactPost(X86Context& ctx) {
+    static const bool off = std::getenv("MOHRS_CONTACT_EVERY_FRAME") != nullptr;  // test runs: the old behavior
+    if (off || !posts_on) return false;  // posts_on: ScriptFrame paces the scripts by console frames
+    static thread_local std::unordered_map<uint32_t, int64_t> last;  // by model: the console frame of its last post
+    uint32_t model = ctx.esi;
+    auto [it, fresh] = last.try_emplace(model, script_frames);
+    if (!fresh && it->second == script_frames) {
+        kernel::G<uint8_t>(model + 0x222) = 0;
+        return true;
+    }
+    it->second = script_frames;
+    return false;
+}
+
 namespace {
 thread_local float weapon_time[8];
 thread_local int weapon_depth = 0;

@@ -490,6 +490,12 @@ at = 0x625B4
 call = "AnimEventFirstScan"
 on_true = 0x6254D
 
+# A dead soldier's contact post of 0xAB, at most once per console frame per model; default.xbe's 0xE5393 -> 0xE5571.
+[[hook]]
+at = 0xDD523
+call = "DeadContactPost"
+on_true = 0xDD6ED
+
 # A mounted gun's firing kick adds an oscillator times 0.006 (gun) or 0.02 (seat) to the gun's place each frame,
 # so more frames pile it up into a violent shake (docs/frame-timing.md): run it once per console frame, skipping
 # it in between, with the time since its last run in the oscillator's step.

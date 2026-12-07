@@ -433,6 +433,8 @@ void PopupAnimation(X86Context& ctx, uint8_t*) { game::PopupAnimation(ctx); }
 bool AnimEventFirstScan(X86Context& ctx, uint8_t*) { return game::AnimEventFirstScan(ctx); }
 // [[hook]] 0xDDA3F, a mounted gun's firing kick; true goes past it to 0xDDC23. 0xDDB92: the oscillator's step in XMM3
 bool MountedKick(X86Context& ctx, uint8_t*) { return game::MountedKickSkip(ctx); }
+// [[hook]] 0xE5393, a dead soldier model's contact posting 0xAB to its script; true goes to the return at 0xE5571
+bool DeadContactPost(X86Context& ctx, uint8_t*) { return game::DeadContactPost(ctx); }
 void MountedKickStep(X86Context& ctx, uint8_t*) { game::MountedKickStep(ctx, ctx.xmm[3].f[0]); }
 // [[hook]] 0xDDBCD, the fire button's release test (fire held in BL, 0 here); true keeps it held this frame: BL 1
 // for the store at 0xDDC23

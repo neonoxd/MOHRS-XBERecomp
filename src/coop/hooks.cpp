@@ -384,6 +384,8 @@ bool AnimEventFirstScan(X86Context& ctx, uint8_t*) { return game::AnimEventFirst
 // [[hook]] 0xD75F5, a mounted gun's firing kick; true goes past it to 0xD7848. Its seat oscillator steps at 0xD774D
 // (step at player +0xE7C), the shared one at 0xD77BC (step in XMM2)
 bool MountedKick(X86Context& ctx, uint8_t*) { return game::MountedKickSkip(ctx); }
+// [[hook]] 0xDD523, a dead soldier model's contact posting 0xAB to its script; true goes to the return at 0xDD6ED
+bool DeadContactPost(X86Context& ctx, uint8_t*) { return game::DeadContactPost(ctx); }
 void MountedKickSeatStep(X86Context& ctx, uint8_t*) { game::MountedKickStep(ctx, kernel::G<float>(ctx.esi + 0xE7C)); }
 void MountedKickStep(X86Context& ctx, uint8_t*) { game::MountedKickStep(ctx, ctx.xmm[2].f[0]); }
 // [[hook]] 0xD77F7, the fire button's release test (fire held in the byte at [esp+0xF], 0 here); true keeps it held

@@ -76,6 +76,8 @@ advanced once at its conversion site, not per entity.
 | Weapon muzzle puff spawn, function override | `0xE2CF0` | `0xDAE10` |
 | Weapon state update, function override (its time) | `0x151320` | `0x14A6A0` |
 | Its fire routine's refire add, hook before ADDSS XMM0,[ESI+timer] | `0x151234` | `0x14A5B2` |
+| Soldier model contact handler | `0xE51E0` | `0xDD370` |
+| Its dead-body `0xAB` post, skip hook to the handler's return | `0xE5393` -> `0xE5571` | `0xDD523` -> `0xDD6ED` |
 
 Addresses in the text below are default.xbe unless a co-op one is given.
 
@@ -304,6 +306,21 @@ the AI noise: holding a mounted gun's trigger went silent while the gun still ki
 adds the rest of a console frame (2 - the update's time, when that is under 2 ticks), so the period is refire + 2 ticks
 at any frame rate; slower frames keep the game's own timing. In slow motion the added time is game time.
 `MOHRS_REFIRE_EVERY_FRAME`.
+
+### Dead bodies against steep surfaces
+
+A soldier model's contact handler (`0xE51E0`, slot 9 of the model vtable `0x1E99A0`) walks the contact's points
+(`+0x1C`, next `+0x2C`; normal z `+8`, skipped when `+0x20` is above 0.01). A point with normal z above 0.642 is
+floor. With no floor and a point at or below 0.642, a dead model (vtable `+0xA0`) posts message `0xAB` with the contact
+to its script (`+0x120`) at once (`0x4ADB0` with flag 1, outside the script update's pacing), every frame it touches.
+A balcony death's script answers through a helper script (message `0xAB` there, `0x120` back with the graph state) by
+playing `AI/BalconyDeath/BalconyDeath:HitGround` (native `0x303A0` -> model `+0x170` = `0xE4980` -> `0xCE030`). The
+animation's first frame has sound event `0xCA0A` (`0x1052D0`), a gunshot.
+
+At 30 and 60 FPS the body slides off within about a second (1_3: about 35 restarts). Above that it stayed: at 350
+FPS the animation restarted and the shot played every frame, for good. `DeadContactPost` lets a model post `0xAB` at
+most once per console frame and sends the other frames to the handler's return (`+0x222` cleared, as a post does).
+`MOHRS_CONTACT_EVERY_FRAME`.
 
 ## Verification
 

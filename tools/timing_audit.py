@@ -167,6 +167,19 @@ def audit_release(image, config, test, store, shot, drain, lists, rest):
     print(f"{image}: the fire release hold, the mounted shot's post and the queue globals verified")
 
 
+def audit_dead_contact(image, config, post, ret):
+    # the dead body's 0xAB post: mov eax,[ebp+8]; mov ecx,[esi+0x120]; push 1; push 0; push eax; push 0xab; push ecx
+    # (DeadContactPost jumps to the handler's return: pop edi; pop esi; pop ebx; mov esp,ebp; pop ebp; ret 4)
+    base, data, _ = load(str(ROOT / "assets/xbe" / image))
+    text = (ROOT / "config" / config).read_text()
+    code = bytes.fromhex("8b4508" "8b8e20010000" "6a01" "6a00" "50" "68ab000000" "51")
+    assert data[post - base:post - base + len(code)] == code, f"{image}: dead contact post at {post:X}"
+    assert data[ret - base:ret - base + 9] == bytes.fromhex("5f5e5b8be55dc20400"), f"{image}: handler return {ret:X}"
+    hook = f'at = 0x{post:X}\ncall = "DeadContactPost"\non_true = 0x{ret:X}'
+    assert hook in text, f"{image}: DeadContactPost hook"
+    print(f"{image}: the dead body contact post and its return verified")
+
+
 def audit_refire(image, config, update, timer, add):
     # a weapon's state update (thiscall (time, flag), ret 8; push ebp; mov ebp,esp; ...; mov esi,ecx; mov cl,[esi+flags]),
     # overridden for its time; in the fire routine, cvtsi2ss xmm0,ecx then addss xmm0,[esi+timer], where RefireTime hooks
@@ -258,6 +271,8 @@ if __name__ == "__main__":
     audit_queue("default.xbe", 0x481F0, 0x255748)
     audit_queue("moh3rdc.xbe", 0x4B340, 0x24D974)
     audit_refire("default.xbe", "game.toml", 0x151320, 0x300, 0x151234)
+    audit_dead_contact("default.xbe", "game.toml", 0xE5393, 0xE5571)
+    audit_dead_contact("moh3rdc.xbe", "coop.toml", 0xDD523, 0xDD6ED)
     audit_refire("moh3rdc.xbe", "coop.toml", 0x14A6A0, 0x310, 0x14A5B2)
     audit_shake("default.xbe", 0xD6700, 0xD78, (0xDC90C, 0xE0AE9), 0xD6A49)
     audit_kick("default.xbe", "game.toml", 0xDDA3F, 0xDDC23, [(0xDDB92, "MountedKickStep", "0f28c3")])
