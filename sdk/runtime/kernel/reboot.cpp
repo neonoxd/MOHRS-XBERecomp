@@ -22,6 +22,7 @@
 #include <windows.h>
 
 #include "app/app.h"
+#include "app/snapshot.h"
 #include "core/reboot.h"
 #include "core/snapshot.h"
 #include "kernel/kernel.h"
@@ -113,6 +114,7 @@ void FinishReboot() {
     ResetFiles();
     ResetKernelData();
     mem::Reset();
+    snapshot::Reset();
     // the guest clocks start again, as at boot
     ShiftGuestClock(GuestClockNs());
     LOGR("reboot: machine reset (%.0f ms to unwind), booting %s again", unwound, g_exe);

@@ -100,6 +100,7 @@ struct Saved {
     int64_t clock_ns = 0;
     std::vector<PartRef> parts;  // memory first: the others are put back over it
     bool from_file = false;
+    uint32_t machine = 0;  // g_machine at the save
 };
 
 using PartReader = PartRef (*)(Reader&);
@@ -107,6 +108,9 @@ constexpr PartReader kReaders[] = {mem::ReadMemory, kernel::ReadObjects, dsound:
 
 std::mutex g_lock;
 std::shared_ptr<const Saved> g_saved;
+// counts in-place reboots: a save kept in memory from an earlier machine holds that machine's kernel objects, which no
+// thread of this one waits on
+std::atomic<uint32_t> g_machine{0};
 std::atomic<AfterRestore> g_after_restore{nullptr};
 std::mutex g_file_lock;  // one file write at a time, the newest last
 
@@ -202,6 +206,29 @@ std::shared_ptr<const Saved> ReadFile() {
     return s;
 }
 
+// A save of an earlier machine, as a later run reads it from the file: each part written and read again, so the
+// kernel objects are descriptions matched to this machine's (the objects a parked thread waits on included), not the
+// old machine's objects themselves
+std::shared_ptr<const Saved> Rebuilt(const Saved& old) {
+    auto s = std::make_shared<Saved>();
+    s->ctx = old.ctx;
+    s->chain = old.chain;
+    s->thread = old.thread;
+    s->layout = old.layout;
+    s->clock_ns = old.clock_ns;
+    s->machine = g_machine.load();
+    if (old.parts.size() != std::size(kReaders)) return nullptr;
+    for (size_t i = 0; i < old.parts.size(); i++) {
+        Writer w;
+        old.parts[i]->Write(w);
+        Reader r(w.out.data(), w.out.size());
+        PartRef p = kReaders[i](r);
+        if (!p || !r.ok) return nullptr;
+        s->parts.push_back(std::move(p));
+    }
+    return s;
+}
+
 // memory a load leaves alone: the host's own, and each other thread's stack (TLS at its top) and blocks
 std::vector<Range> Kept(const kernel::Thread* self) {
     std::vector<Range> keep = mem::KeptOnRestore();
@@ -238,6 +265,7 @@ Result Save(X86Context& ctx, const void* site) {
     s->thread = self->id;
     s->layout = Layout();
     s->clock_ns = kernel::GuestClockNs();
+    s->machine = g_machine.load();
     s->parts.push_back(mem::SaveMemory());
     s->parts.push_back(kernel::SaveObjects());
     s->parts.push_back(dsound::SaveSound());
@@ -260,6 +288,16 @@ Result Load(X86Context& ctx, const void* site) {
         std::lock_guard<std::mutex> file(g_file_lock);
         g_saved = ReadFile();
         if (!g_saved) return Result::Missing;
+    }
+    if (!g_saved->from_file && g_saved->machine != g_machine.load()) {
+        int64_t start = HostNs();
+        std::shared_ptr<const Saved> rebuilt = Rebuilt(*g_saved);
+        if (!rebuilt) {
+            LOGR("snapshot: the save from before the reboot could not be read again, not loading");
+            return Result::Mismatch;
+        }
+        g_saved = rebuilt;
+        LOGR("snapshot: save from before a reboot read again for this machine in %.0f ms", MsSince(start));
     }
     std::shared_ptr<const Saved> saved = g_saved;
     // XBE_SNAPSHOT_ANY_BUILD: tests load a save made by another build; the chain is the same function chain there
@@ -332,6 +370,8 @@ Result Load(X86Context& ctx, const void* site) {
 }
 
 void SetAfterRestore(AfterRestore fn) { g_after_restore.store(fn); }
+
+void Reset() { g_machine.fetch_add(1); }
 
 bool Has() {
     std::lock_guard<std::mutex> lock(g_lock);

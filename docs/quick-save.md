@@ -76,6 +76,16 @@ thread waits on now, in order. Files from before this have no such records and l
 semaphore that only a parked thread still waits on after a load, with no handle or guest address naming it, is set
 once so the thread wakes and re-checks.
 
+A save kept in memory holds the objects themselves, not only their descriptions. An in-place level change
+(`docs/reboot.md`) starts a new machine in the same process, with new objects for every thread, while the save from
+before stays in memory. Loaded as it was, the old machine's objects came back under their handles and the new
+machine's parked threads waited on objects nothing named any more: each was set once and then never again. The
+resource loader's worker (`0x162E30`), which reads the music stream (`data\%d\%d_%d\sound\%d%dStr.ast`, opened by
+`0x107AF0` from `0x105B00`), served the requests of that moment and then slept, so the music stopped once its buffer
+ran out. `snapshot::Reset` (called by the reboot) counts machines; a load of a save from an earlier machine first
+writes every part and reads it again (`Rebuilt` in `sdk/runtime/app/snapshot.cpp`), as a later run reads the file,
+and logs "save from before a reboot read again for this machine".
+
 A thread busy at save or load time has stack and registers pointing into memory the load replaces. So a save also
 records where each other guest thread is parked (stack pointer and code addresses on its stack), and a load waits,
 retrying each frame for up to 5 seconds, until every thread is parked at the same place; then it fails with "Quick

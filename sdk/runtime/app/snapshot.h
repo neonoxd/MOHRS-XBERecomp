@@ -33,4 +33,8 @@ bool Has();
 using AfterRestore = void (*)(int64_t clock_moved_ns);
 void SetAfterRestore(AfterRestore fn);
 
+// An in-place reboot (kernel/reboot.cpp) started a new machine. A save kept in memory from before is loaded as a later
+// run loads the file: its kernel objects are matched to the new machine's, not taken as they were.
+void Reset();
+
 }  // namespace snapshot
