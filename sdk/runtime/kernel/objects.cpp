@@ -1,3 +1,4 @@
+#include <exception>
 #include <unordered_set>
 #include <cstdlib>
 #include <algorithm>
@@ -42,7 +43,12 @@ bool g_stopped = false;
 thread_local bool t_running = false;
 
 void EnterLocked(std::unique_lock<std::mutex>& lock) {
-    g_world_cv.wait(lock, [] { return !g_stopped; });
+    g_world_cv.wait(lock, [] { return !g_stopped || Doomed(); });
+    // a thread of a rebooted machine never runs guest code again: it goes on unwinding, or starts to (kernel/reboot.cpp)
+    if (Doomed()) {
+        if (std::uncaught_exceptions()) return;
+        throw Unwind{};
+    }
     g_running++;
     t_running = true;
 }
@@ -75,7 +81,7 @@ GuestScope::~GuestScope() {
 BlockScope::BlockScope() : left(t_running) {
     if (left) LeaveGuest();
 }
-BlockScope::~BlockScope() {
+BlockScope::~BlockScope() noexcept(false) {
     if (left) EnterGuest();
 }
 
@@ -339,7 +345,8 @@ static uint32_t WaitFor(const std::vector<ObjectRef>& waited, bool wait_all, int
     };
     Queued queued{objs};
     for (;;) {
-        if (counted) g_world_cv.wait(lock, [] { return !g_stopped; });
+        if (counted) g_world_cv.wait(lock, [] { return !g_stopped || Doomed(); });
+        ThrowIfDoomed();
         if (wait_all) {
             bool all = std::all_of(objs.begin(), objs.end(), [&](const ObjectRef& o) { return o && Satisfied(*o, me); });
             if (all) {
@@ -480,8 +487,9 @@ void RunDpcs(X86Context& ctx) {
     for (;;) {
         {
             std::unique_lock<std::mutex> lock(g_dpc_lock);
-            g_dpc_cv.wait(lock, [] { return !g_dpcs.empty(); });
+            g_dpc_cv.wait(lock, [] { return !g_dpcs.empty() || Doomed(); });
         }
+        ThrowIfDoomed();
         GuestScope guest;  // taken and run on one side of a quick save (core/snapshot.h)
         std::array<uint32_t, 3> d;
         {
@@ -553,6 +561,48 @@ static void TimerLoop() {
             g_timer_seq.erase(e.timer.get());
         }
     }
+}
+
+void WakeDoomed() {
+    {
+        std::lock_guard<std::mutex> lock(g_dispatch);
+        g_world_cv.notify_all();
+        SignalChanged();
+    }
+    std::lock_guard<std::mutex> lock(g_dpc_lock);
+    g_dpc_cv.notify_all();
+}
+
+// an in-place reboot (kernel/reboot.cpp), every thread of the last machine gone: objects as a new process has them
+void ResetObjects() {
+    {
+        std::lock_guard<std::mutex> lock(g_timer_lock);
+        g_timers = {};
+        g_timer_seq.clear();
+        g_timer_cv.notify_all();
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_dpc_lock);
+        g_dpcs.clear();
+        g_dpc_thread = false;  // the DPC thread ended with the machine: the next DPC starts it again
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_handles_lock);
+        g_handles.clear();
+        g_next_handle = 0x1000;
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_ptr_lock);
+        g_by_ptr.clear();
+        g_serial = 1;
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_names_lock);
+        g_names.clear();
+    }
+    std::lock_guard<std::mutex> lock(g_dispatch);
+    if (!g_waiters.empty()) LOGW("reboot: %zu kernel waits still listed", g_waiters.size());
+    g_waiters.clear();
 }
 
 void SetTimer(ObjectRef timer, int64_t due, int32_t period_ms, uint32_t dpc, std::shared_ptr<Thread> apc_thread,

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "audio/audio.h"
+#include "core/reboot.h"
 #include "core/snapshot.h"
 #include "xbe/xbe.h"
 #include "xdk/hle.h"
@@ -267,7 +268,8 @@ std::deque<Done> g_done;
 std::condition_variable_any g_done_cv;
 thread_local std::vector<Done> t_flushed;  // run by the STREAM call that flushed them, once g_lock is let go
 std::atomic<int64_t> g_pumped{0};          // the last DirectSoundDoWork, steady ms
-bool g_started = false;
+bool g_started = false;  // the pump thread, which ends with the machine at an in-place reboot
+bool g_output = false;   // the sound output, which an in-place reboot keeps
 uint32_t g_ds = 0;
 // IDirectSound_SetMixBinHeadroom: the voice processor halves a bin per step, 1 for every bin but the last by default
 uint8_t g_bin_headroom[kBins] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -770,7 +772,8 @@ void Run(X86Context& ctx, const std::vector<Done>& done) {
 void Start() {
     if (g_started) return;
     g_started = true;
-    audio::StartOutput(Render);
+    if (!g_output) audio::StartOutput(Render);
+    g_output = true;
     // for a title that never calls DirectSoundDoWork: its callbacks come from here instead
     StartHostThread("dsound", [](X86Context& ctx) {
         constexpr int64_t kPumpMs = 250;
@@ -1656,6 +1659,24 @@ struct SavedSound : snapshot::Part {
 };
 
 }  // namespace
+
+// an in-place reboot (core/reboot.h): no voices, no effects image, defaults as at launch; the output plays silence
+void dsound::Reset() {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    g_voices.clear();
+    std::fill_n(g_listener, 3, 0.0f);
+    const float front[3] = {0, 0, 1}, top[3] = {0, 1, 0};
+    std::copy_n(front, 3, g_front);
+    std::copy_n(top, 3, g_top);
+    g_done.clear();
+    g_pumped = 0;
+    g_started = false;
+    g_ds = 0;
+    std::fill_n(g_bin_headroom, kBins, uint8_t(1));
+    g_bin_headroom[kBins - 1] = 0;
+    g_effect_states.clear();
+    dsp::Reset();  // the output thread runs the effects under g_lock
+}
 
 snapshot::PartRef dsound::ReadSound(snapshot::Reader& r) {
     auto s = std::make_unique<SavedSound>();

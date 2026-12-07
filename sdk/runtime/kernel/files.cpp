@@ -248,6 +248,12 @@ void MountDefaults(const std::string& game_dir, const std::string& data_dir) {
     LOGI("files: D: is %s, hard disk under %s", disc ? disc->Path().string().c_str() : game_dir.c_str(), data_dir.c_str());
 }
 
+// an in-place reboot: the title's links go, MountDefaults makes the default ones again
+void ResetFiles() {
+    std::lock_guard<std::mutex> lock(g_links_lock);
+    g_links.clear();
+}
+
 bool CreateSymbolicLink(const std::string& link, const std::string& target) {
     std::lock_guard<std::mutex> lock(g_links_lock);
     g_links[Upper(Normalize(link))] = Normalize(target);

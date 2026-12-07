@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <string>
+#include <string_view>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -14,18 +15,24 @@
 #include <toml++/toml.hpp>
 
 #include "app/app.h"
+#include "common/cheats.h"
 #include "common/controller_routing.h"
 #include "common/custom_movement.h"
+#include "common/keep_bodies.h"
 #include "common/level_weapons.h"
+#include "common/loop_seam.h"
 #include "common/mission_timer.h"
+#include "common/modern_aim.h"
 #include "common/mouse_keyboard.h"
 #include "common/options.h"
+#include "common/options_menu.h"
 #include "common/pad_map.h"
 #include "common/quick_save.h"
 #include "common/software_cursor.h"
 #include "common/test_hooks.h"
 #include "common/widescreen.h"
 #include "core/log.h"
+#include "image_symbols.h"
 
 namespace game {
 
@@ -240,6 +247,21 @@ void Init() {
     if (!g_complete) app::Save();
 }
 
+// an in-place reboot (sdk kernel/reboot.cpp), every guest thread gone: what the hooks kept of the last machine goes,
+// the settings and the cheat switches stay
+void Reboot() {
+    ResetCheatState();
+    ResetMovementState();
+    ResetKeptBodies();
+    ResetLevelWeapons();
+    ResetLoopSeams();
+    ResetModernAim();
+    ResetWidescreenShapes();
+    ResetMenuState();
+    input::SetFrontEnd(false);
+    input::SetSaveMenu(false);
+}
+
 }  // namespace
 
 Options& Opt() {
@@ -296,4 +318,6 @@ const app::GameInfo app::kGame = {
         {"moh3rdc.xbe", "c8d6bf573ffbb32d2df3b9298a41fde4f831e4e7"},  // USA Redump
         {"moh3rdc.xbe", "9828a3ff41de9439d6fd0eb561a8b453414002f4"},  // Europe Redump
     },
+    // single player only: the co-op image's session state has no reset, it reboots into a new process
+    .reboot = std::string_view(IMAGE_XBE) == "default.xbe" ? game::Reboot : nullptr,
 };

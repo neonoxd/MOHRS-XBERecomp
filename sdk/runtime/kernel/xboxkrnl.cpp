@@ -100,15 +100,16 @@ void InitKernelData() {
     W32(queue + 4, queue);
     G<uint8_t>(DataAddress(89)) = 1;
     W32(DataAddress(157), 10000);  // 1 ms in 100 ns units
-    // the start of the clock
-    std::thread([] {
+    // the start of the clock, once: an in-place reboot keeps it
+    static std::once_flag clock;
+    std::call_once(clock, [] { std::thread([] {
         for (;;) {
             W32(g_tick_count_va, uint32_t(GuestClockNs() / 1000000));
             PutSystemTime(DataAddress(120), InterruptTime());
             PutSystemTime(DataAddress(154), uint64_t(Now100ns()));
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-    }).detach();
+    }).detach(); });
 }
 
 // critical sections
@@ -1198,6 +1199,7 @@ KERNEL_EXPORT(49, HalReturnToFirmware, 1) {
                 std::fwrite(HostPtr(page), 1, 0x1000, f);
                 std::fclose(f);
             }
+            RebootInPlace(exe);  // returns when the reboot needs a new process
             LOGI("relaunching into %s", path.c_str());
             Relaunch(exe);
         }
@@ -1212,6 +1214,7 @@ KERNEL_EXPORT(358, HalIsResetOrShutdownPending, 0) { return 0; }
 KERNEL_EXPORT(47, HalRegisterShutdownNotification, 2) { return 0; }
 // the file cache in pages: nothing is cached here, the size only goes back to the title
 static uint32_t g_cache_pages = 16;
+void ResetKernelData() { g_cache_pages = 16; }
 KERNEL_EXPORT(35, FscGetCacheSize, 0) { return g_cache_pages; }
 KERNEL_EXPORT(37, FscSetCacheSize, 1) {
     g_cache_pages = a[0];

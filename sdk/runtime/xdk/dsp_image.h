@@ -12,6 +12,7 @@ constexpr uint32_t kBins = 32;  // mix bins, DSMIXBIN 0..31
 // image's state copied in; reverb: the I3DL2 reverb's effect index from DSEFFECTIMAGELOC, -1 for none
 void Load(const std::vector<uint8_t>& img, size_t table, const std::vector<uint32_t>& states, int32_t reverb);
 bool Loaded();
+void Reset();  // no image loaded (an in-place reboot), under the same lock as Run
 // DSI3DL2LISTENER as 12 floats
 void SetListener(const float* p);
 // frames of kBins interleaved: the voice processor's mix in, the speaker bins 0..5 out

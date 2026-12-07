@@ -230,4 +230,11 @@ void CheatFrame(X86Context& ctx, const CheatLayout& l) {
     }
 }
 
+void ResetCheatState() {
+    for (Byte& b : g_bytes) b = {};
+    g_god_applied = false;
+    std::fill(std::begin(g_ring_built), std::end(g_ring_built), 0u);
+    g_give_all = false;
+}
+
 }  // namespace game

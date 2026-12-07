@@ -105,6 +105,7 @@ struct Plan {
     kernel::DiscFileContents archive, events, bank;
 };
 Plan g_plan;  // the last level asked for: the game opens and sizes its files a few times
+bool g_heap_given = false;  // the main heap's allocation was seen, once a boot
 
 constexpr uint32_t kSoundNames = 0x202740;  // the weapons' sound names, by definition +0x60 (0x100CA0)
 constexpr uint32_t kSoundNameCount = 52;
@@ -289,13 +290,12 @@ void Release(X86Context& ctx) {
 void InstallLevelWeapons() { kernel::SetDiscFileProvider(Provide); }
 
 void HeapAlloc(X86Context& ctx, uint8_t* base, GuestFunction original) {
-    static bool done = false;
     uint32_t size = R32(ctx.esp + 4);
-    if (done || size != kHeapSize) {
+    if (g_heap_given || size != kHeapSize) {
         original(ctx, base);
         return;
     }
-    done = true;
+    g_heap_given = true;
     g_bank_block = mem::AllocSystem(16, 16);
     if (g_bank_block) SetBank(0, 0);
     mem::Stats s = mem::Query();
@@ -377,6 +377,19 @@ void FindAnimation(X86Context& ctx, uint8_t* base, GuestFunction original) {
 void ReleaseWeaponBank(X86Context& ctx, uint8_t* base, GuestFunction original) {
     original(ctx, base);
     if (BankRef()) Release(ctx);
+}
+
+void ResetLevelWeapons() {
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        g_plan = {};
+    }
+    g_heap_given = false;
+    g_heap_extra = 0;
+    g_bank_block = 0;
+    g_index = {};
+    std::fill(std::begin(g_host_bank), std::end(g_host_bank), 0u);
+    g_loading = false;
 }
 
 }  // namespace game

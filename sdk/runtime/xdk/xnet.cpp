@@ -22,6 +22,7 @@
 #include <random>
 
 #include "app/app.h"
+#include "core/reboot.h"
 #include "xdk/hle.h"
 
 using kernel::HostPtr;
@@ -359,6 +360,8 @@ void CloseSockets() {
     g_sockets.clear();
     g_pending.clear();
 }
+
+void Reset() { CloseSockets(); }  // an in-place reboot (core/reboot.h)
 
 }  // namespace xnet
 

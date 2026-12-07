@@ -474,6 +474,12 @@ void Load(const std::vector<uint8_t>& img, size_t table, const std::vector<uint3
 
 bool Loaded() { return !g_effects.empty(); }
 
+void Reset() {
+    g_effects.clear();
+    g_x.clear();
+    g_reverb_index = -1;
+}
+
 void SetListener(const float* p) {
     if (g_reverb_index < 0 || size_t(g_reverb_index) >= g_effects.size()) return;
     Effect& e = g_effects[size_t(g_reverb_index)];

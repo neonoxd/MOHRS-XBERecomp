@@ -144,6 +144,9 @@ struct GameInfo {
     std::vector<std::pair<const char*, const char*>> supported_hashes;
     // xbe file name, SHA-1: other releases the executable runs, each from its own [xbe] named config
     std::vector<std::pair<const char*, const char*>> releases;
+    // an in-place reboot (kernel/reboot.cpp), every guest thread ended, before the image starts again: the game's host
+    // state goes back to what a new process has
+    void (*reboot)() = nullptr;
 };
 extern const GameInfo kGame;
 

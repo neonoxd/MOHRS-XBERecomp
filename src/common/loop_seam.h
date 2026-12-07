@@ -64,5 +64,7 @@ inline float JointAngle(const float* a, const float* b) {
 // unlocked modes, for the players' first-person weapons; MOHRS_LOOP_SEAM_ORIGINAL=1 leaves the clips as they are,
 // MOHRS_LOOP_SEAM_TRACE=1 logs each wrap and clip change with the size of the seam (=all: every graph's, by owner).
 void LoopSeam(X86Context& ctx, const LoopSeamLayout& layout);
+// an in-place reboot: the animation channels are gone with the machine
+void ResetLoopSeams();
 
 }  // namespace game

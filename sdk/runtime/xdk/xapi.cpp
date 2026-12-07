@@ -2,6 +2,7 @@
 #include <chrono>
 
 #include "core/input.h"
+#include "core/reboot.h"
 #include "core/snapshot.h"
 #include "xdk/hle.h"
 #include "xdk/layout.h"
@@ -186,6 +187,12 @@ struct SavedPads : snapshot::Part {
 };
 
 }  // namespace
+
+// an in-place reboot (core/reboot.h): the next machine opens its controllers again
+void xapi::Reset() {
+    std::lock_guard<std::mutex> lock(g_ports_lock);
+    g_handles.clear();
+}
 
 snapshot::PartRef xapi::SavePads() {
     std::lock_guard<std::mutex> lock(g_ports_lock);

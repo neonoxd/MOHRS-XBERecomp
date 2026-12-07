@@ -189,6 +189,9 @@ public:
 
     void Forget(uint32_t a) { used_.erase(a); }
 
+    // a fixed range taken as an allocation of its own (the host's memory an in-place reboot keeps)
+    void Hold(uint32_t a, uint32_t size) { Take(a, size); }
+
     uint32_t SizeOf(uint32_t a) const {
         auto it = used_.find(a);
         return it == used_.end() ? 0 : it->second;
@@ -574,6 +577,69 @@ void KeepOnRestore(uint32_t va, uint32_t size) {
 std::vector<snapshot::Range> KeptOnRestore() {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     return g_kept;
+}
+
+// an in-place reboot (kernel/reboot.cpp): memory as a new process has it, the host's own blocks where they are
+void Reset() {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    // the page holds some of the host's blocks
+    auto kept = [](uint32_t page) {
+        uint64_t start = uint64_t(page) << 12, end = start + kPage;
+        for (const snapshot::Range& k : g_kept)
+            if (k.va < end && start < uint64_t(k.va) + k.size) return true;
+        return false;
+    };
+    // physical memory is zeroed, the host's blocks in it left as they are
+    std::vector<snapshot::Range> keep = g_kept;
+    std::sort(keep.begin(), keep.end(), [](const snapshot::Range& a, const snapshot::Range& b) { return a.va < b.va; });
+    uint64_t at = kContiguousBase;
+    for (const snapshot::Range& k : keep) {
+        if (k.va < at || k.va >= kContiguousBase + kPhysicalSize) continue;
+        std::memset(g_base + at, 0, size_t(k.va - at));
+        at = uint64_t(k.va) + k.size;
+    }
+    if (at < kContiguousBase + kPhysicalSize) std::memset(g_base + at, 0, size_t(kContiguousBase + kPhysicalSize - at));
+    for (uint32_t page = 0; page < 0x100000;) {
+        if (g_committed[page] && kept(page)) {
+            // shared with a kept block: the page stays, the rest of its bytes go
+            uint64_t start = uint64_t(page) << 12, end = start + kPage;
+            for (uint64_t va = start; va < end;) {
+                uint64_t next = end;
+                bool in = false;
+                for (const snapshot::Range& k : keep) {
+                    uint64_t ke = uint64_t(k.va) + k.size;
+                    if (k.va <= va && va < ke) {
+                        in = true;
+                        next = (std::min)(next, ke);
+                    } else if (k.va > va) {
+                        next = (std::min<uint64_t>)(next, k.va);
+                    }
+                }
+                if (!in) std::memset(g_base + va, 0, size_t(next - va));
+                va = next;
+            }
+        }
+        if (!g_committed[page] || kept(page)) {
+            page++;
+            continue;
+        }
+        uint32_t first = page;
+        while (page < 0x100000 && g_committed[page] && !kept(page)) page++;
+        Decommit(first << 12, (page - first) << 12);
+    }
+    g_contig = {};
+    g_system = {};
+    g_stacks = {};
+    g_user = {};
+    g_stack_tops.clear();
+    g_reserved.clear();
+    g_ranges_ready = false;
+    EnsureRanges();
+    for (const snapshot::Range& k : g_kept) {
+        if (k.va >= kSystemBase && k.va < kThreadBlocks) g_system.Hold(k.va, k.size);
+        else if (k.va >= kContiguousBase && k.va < kContiguousBase + kPhysicalSize) g_contig.Hold(k.va, k.size);
+        else LOGW("memory: kept block %08X+%X is in no allocator", k.va, k.size);
+    }
 }
 
 snapshot::PartRef ReadMemory(snapshot::Reader& r) {

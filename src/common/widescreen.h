@@ -30,6 +30,8 @@ void ProjectionAspect(X86Context& ctx);
 
 // the renderer extension that squeezes the 2D draws; before the renderer starts
 void StartWidescreen();
+// an in-place reboot: the cameras and movies are gone with the machine
+void ResetWidescreenShapes();
 
 // HUD Offset's step: a fraction of the shown frame's width
 inline constexpr float kHudOffsetStep = 0.025f;

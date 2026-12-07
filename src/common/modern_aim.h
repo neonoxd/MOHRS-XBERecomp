@@ -68,6 +68,8 @@ using GuestFunction = void (*)(X86Context&, uint8_t*);
 
 // the player (esi) walks while aiming: the hooks that pass over the game's aim rules
 bool ModernAim(const X86Context& ctx, const AimLayout& layout);
+// an in-place reboot: the players are gone with the machine
+void ResetModernAim();
 // at the walk code's aim test: ModernAim, but not for the player the aim block left to the game's lean this update
 bool ModernAimWalk(const X86Context& ctx, const AimLayout& layout);
 // at the aim block's velocity part: true (to pass over it) when ModernAim, keeping the look rates

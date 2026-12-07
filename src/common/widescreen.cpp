@@ -289,4 +289,10 @@ void DrawHud(X86Context& ctx, uint8_t* base, void (*original)(X86Context&, uint8
     tag(0);
 }
 
+void ResetWidescreenShapes() {
+    std::lock_guard<std::mutex> lock(g_aspects_lock);
+    g_aspects.clear();
+    g_movie = 0;
+}
+
 }  // namespace game

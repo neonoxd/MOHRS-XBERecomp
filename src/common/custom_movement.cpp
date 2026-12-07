@@ -414,4 +414,13 @@ void MovementQuery(X86Context& ctx, uint32_t index, uint32_t action) {
     ctx.eax = g_updating->jump ? 1 : 0;
 }
 
+void ResetMovementState() {
+    for (Player& p : g_players) p = {};
+    g_was = Movement::Off;
+    g_updating = nullptr;
+    g_own_blast = false;
+    g_speed = 0;
+    g_speed_at = 0;
+}
+
 }  // namespace game

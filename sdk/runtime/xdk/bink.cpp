@@ -3,6 +3,7 @@
 #include <mutex>
 #include <unordered_set>
 
+#include "core/reboot.h"
 #include "xdk/hle.h"
 
 using namespace kernel;
@@ -28,6 +29,12 @@ std::mutex g_held_lock;
 std::unordered_set<uint32_t> g_held;  // movies whose frame was not decoded this game frame
 
 }  // namespace
+
+// an in-place reboot (core/reboot.h)
+void bink::Reset() {
+    std::lock_guard<std::mutex> lock(g_held_lock);
+    g_held.clear();
+}
 
 X86_EXTERN_FUNC(GUEST_ORIG(BinkDoFrame));
 X86_FUNC(GUEST(BinkDoFrame)) {

@@ -151,6 +151,8 @@ Known limits of this preview
 - The whole campaign has not been played through on this port yet; the later levels (1_5, 1_7, 1_8, 1_9) have
   not been checked.
 - Multiplayer over a network and Xbox Live are not supported. Split-screen and co-op work.
+- In single player the game keeps its window between levels, so a stream or window capture goes on. Co-op still
+  opens a new window at each level change, which ends a capture of the old one.
 - The new PC Options and Cheats screens, the mission time rows and Exit to Desktop are in English in every
   language.
 

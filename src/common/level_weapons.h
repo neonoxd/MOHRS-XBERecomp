@@ -22,6 +22,8 @@ using GuestFunction = void (*)(X86Context&, uint8_t*);
 
 // the disc file provider, at the game's init
 void InstallLevelWeapons();
+// an in-place reboot: the next boot allocates the heap and the bank block again
+void ResetLevelWeapons();
 // XPhysicalAlloc (stdcall size, address, alignment, protection; ret 0x10): the main heap's block made larger
 void HeapAlloc(X86Context& ctx, uint8_t* base, GuestFunction original);
 // the animation bank load (0x68BD0): the archive's added bank after the level's

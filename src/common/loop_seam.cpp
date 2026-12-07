@@ -238,4 +238,10 @@ void LoopSeam(X86Context& ctx, const LoopSeamLayout& l) {
     }
 }
 
+void ResetLoopSeams() {
+    g_channels.clear();
+    g_finishes.clear();
+    g_traced = 0;
+}
+
 }  // namespace game

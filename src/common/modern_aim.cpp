@@ -166,4 +166,10 @@ void LeanStill(X86Context& ctx, const AimLayout& l) {
     if ((G<uint8_t>(p + kAimState) & kAimOn) && Leans(p, l)) G<float>(ctx.esp + l.move_speed) = 0;
 }
 
+void ResetModernAim() {
+    g_held = 0;
+    g_yaw = g_pitch = 0;
+    g_leaning = 0;
+}
+
 }  // namespace game

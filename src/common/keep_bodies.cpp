@@ -327,4 +327,11 @@ void ForgetBodies() {
 
 void BodiesAfterLoad() { g_loaded = true; }
 
+void ResetKeptBodies() {
+    g_bodies.clear();
+    g_parts = 0;
+    g_loaded = false;
+    g_shutdown = false;
+}
+
 }  // namespace game

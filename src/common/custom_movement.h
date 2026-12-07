@@ -45,6 +45,8 @@ enum class Movement : uint32_t { Off, Quake, Count };
 // the menu's choice (any thread); kept in MOHRS_MOVEMENT for the instance a level relaunches into
 Movement CustomMovement();
 void SetCustomMovement(Movement movement);
+// an in-place reboot: the players moved are gone with the machine; the setting stays
+void ResetMovementState();
 const char* MovementName(Movement movement);
 // the first player's speed across in Quake's units a second (inches), for the overlay's counter (any thread): false
 // while off, or when no update set it in the last 250 ms (paused, the shell, not on foot)

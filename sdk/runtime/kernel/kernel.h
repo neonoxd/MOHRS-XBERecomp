@@ -164,6 +164,7 @@ struct Thread : Object {
     uint32_t kpcr = 0, ethread = 0, stack_top = 0, stack_size = 0, tls = 0;
     uint32_t exit_code = 0;
     int priority = 0;
+    uint32_t generation = 0;  // the machine it belongs to: an in-place reboot ends the threads of the last one
     std::atomic<int> suspend{0};
     std::mutex apc_lock;
     std::deque<std::array<uint32_t, 4>> apcs;  // routine, arg1, arg2, arg3
@@ -207,13 +208,35 @@ struct GuestScope {
     GuestScope& operator=(const GuestScope&) = delete;
 };
 // a guest thread's blocking kernel call: the world may stop until it ends, and the thread stays there till it resumes
+// (or ends there for an in-place reboot: the destructor throws Unwind)
 struct BlockScope {
     bool left;
     BlockScope();
-    ~BlockScope();
+    ~BlockScope() noexcept(false);
     BlockScope(const BlockScope&) = delete;
     BlockScope& operator=(const BlockScope&) = delete;
 };
+
+// In-place reboot (reboot.cpp): a quick reboot into the running image starts the machine again in this process
+// instead of a new one, keeping the window, the renderer and the sound output. Every thread that ran guest code ends:
+// each one throws Unwind from its kernel wait, delay or yield (or before it runs guest code again) up to its start.
+struct Unwind {};
+bool Doomed();          // the current thread belongs to a machine an in-place reboot ended
+void ThrowIfDoomed();   // throws Unwind on such a thread, unless it is unwinding already
+void EndGeneration();   // every thread there is now is doomed; wakes those waiting on their own resume
+void WakeDoomed();      // wakes the kernel waits, the world stop and the DPC thread so doomed threads see it
+void RebootAfterUnwind();  // the calling guest thread finishes the reboot once it has unwound (FinishReboot)
+bool WaitThreadsEnded(int timeout_ms);
+void LogThreadsLeft();
+void ResetThreads();  // no threads, ids from the first again
+void ResetObjects();  // no handles, objects, timers or DPCs
+void ResetFiles();    // the default links again
+void ResetKernelData();
+// a quick reboot into recompiled image exe: true when it starts again in this process, then this never returns
+// (it throws Unwind); false leaves the restart to the caller
+bool RebootInPlace(const char* exe);
+void FinishReboot();
+bool StartImage();  // the image's sections, kernel imports, launch data and entry thread: what each boot does
 
 // files
 void MountDefaults(const std::string& game_dir, const std::string& data_dir);

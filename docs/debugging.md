@@ -156,6 +156,7 @@ caller. The lookup has 20 callers in default.xbe.
 | `XBE_DISC_OVERRIDE=<folder>` | a file under the folder replaces the disc's file at the same path |
 | `XBE_SNAPSHOT_TRACE` | each parked thread's waits at a quick load |
 | `XBE_SNAPSHOT_ANY_BUILD=1` | quick load skips the call chain check |
+| `XBE_REBOOT_IN_PLACE=0` | a level change in single player starts a new process, not the game again in the same one ([reboot.md](reboot.md)) |
 | `MOHRS_START_LEVEL` | start this mission_level instead of 1_1 |
 | `MOHRS_CHEATS` | the pause Cheats switches, hex bit mask (1 Give All Weapons, 2 Infinite Ammo, 4 God Mode, 8 One Shot Kills, 10 Bullet Shield, 20 Achilles Head, 40 Invisible Soldiers, 80 Rubber Grenades); set by the game for the instance it relaunches into |
 | `MOHRS_RELOAD` | the pause Cheats screen's Quick Reload factor, 1 (off) to 4; set by the game for the instance it relaunches into |

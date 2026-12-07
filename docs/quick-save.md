@@ -59,7 +59,7 @@ missing package to the shell's callback (`0x125EF0`, the loader object's vtable 
 Such blocks are `GuestBlock`s (`src/common/guest_block.h`). Each ends in 16 bytes this instance makes up and is used
 again only while its address is still allocated with its size (`mem::AllocationSize`) and those bytes are still
 there; otherwise a new block is allocated and filled from the host's copy (the old address is left to the save). The
-menu log says "copied again, a quick load took the last copy" when that happens. Blocks allocated at the same point of
+menu log says "copied again, a quick load or a reboot took the last copy" when that happens. Blocks allocated at the same point of
 every boot, before any load can happen (the bank block from the heap's allocation, `HeapAlloc`), are in every save.
 
 ### Kernel objects and parked threads

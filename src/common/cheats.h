@@ -82,5 +82,7 @@ void CheatRingBuilt(uint32_t player);
 // where the players are live): the cheat bytes set, health refilled when god mode comes on, and the weapons given
 // once per player ring while Give All Weapons is on and the player holds a weapon
 void CheatFrame(X86Context& ctx, const CheatLayout& layout);
+// an in-place reboot: what the cheats did to the last machine is gone with it; the switches stay
+void ResetCheatState();
 
 }  // namespace game

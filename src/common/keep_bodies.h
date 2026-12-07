@@ -106,6 +106,8 @@ uint32_t ModelPoolCount(uint32_t pool, uint32_t count, const BodyLayout& layout)
 void KeepBodiesPass(X86Context& ctx, const BodyLayout& layout);
 // at the level's shutdown, before the world and the pools go: every body freed, and none kept until it is over
 void BodiesShutdown(X86Context& ctx, const BodyLayout& layout, bool starting);
+// an in-place reboot: the bodies kept are gone with the machine
+void ResetKeptBodies();
 // a level's records start: the bodies list is empty
 void ForgetBodies();
 // a quick load put back guest memory: the next pass finds the bodies again

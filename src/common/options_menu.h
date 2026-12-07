@@ -47,5 +47,7 @@ void MenuStats(X86Context& ctx, uint8_t* base, GuestFunction original, const Men
 // the FEng message queue (thiscall engine: message, source object, package, target, input mask; ret 0x14), before
 // it: the Exit to Desktop entries' message (src/common/options_package.h) closes the game window
 void MenuMessage(X86Context& ctx);
+// an in-place reboot: no key row waits on a screen of the last machine
+void ResetMenuState();
 
 }  // namespace game

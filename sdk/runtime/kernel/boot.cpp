@@ -79,6 +79,7 @@ uint32_t SavedDataAddress() { return g_saved_data; }
 void SetSavedDataAddress(uint32_t surface) { g_saved_data = surface; }
 const xbe::Image* g_image = nullptr;
 static xbe::Image g_xbe;
+static std::string g_game_dir, g_data_dir;
 
 bool Boot(std::vector<uint8_t> xbe, const std::string& xbe_name, const std::string& game_dir, const std::string& data_dir) {
     if (!mem::Init()) return false;
@@ -98,6 +99,19 @@ bool Boot(std::vector<uint8_t> xbe, const std::string& xbe_name, const std::stri
     }
     LOGI("boot: title %08X, entry %08X, %zu sections", img.title_id, img.entry, img.sections.size());
     for (auto& l : img.libraries) LOGI("boot: library %-8s %u.%u.%u", l.name.c_str(), l.major, l.minor, l.build);
+    g_game_dir = game_dir;
+    g_data_dir = data_dir;
+    dispatch::Init();
+    return StartImage();
+}
+
+bool StartImage() {
+    const xbe::Image& img = g_xbe;
+    // what the last run of this process carried (an in-place reboot): a new process starts without it
+    g_saved_data = 0;
+    g_mark = g_kept_marked = false;
+    g_picture.clear();
+    g_kept_picture.clear();
 
     mem::ReserveImage(img.base, img.image_size);
     std::memcpy(g_base + img.base, img.file.data(), std::min<size_t>(img.header_size, img.file.size()));
@@ -112,7 +126,6 @@ bool Boot(std::vector<uint8_t> xbe, const std::string& xbe_name, const std::stri
     if (app::kGame.loaded) app::kGame.loaded();
 
     InitKernelData();
-    dispatch::Init();
 
     uint32_t missing = 0;
     for (uint32_t slot = img.kernel_thunk;; slot += 4) {
@@ -128,10 +141,10 @@ bool Boot(std::vector<uint8_t> xbe, const std::string& xbe_name, const std::stri
     }
     LOGI("boot: kernel imports resolved, %u missing", missing);
 
-    MountDefaults(game_dir, data_dir);
+    MountDefaults(g_game_dir, g_data_dir);
 
     // a quick reboot into this title left its launch data page behind
-    g_launch_file = data_dir + "/launch.bin";
+    g_launch_file = g_data_dir + "/launch.bin";
     std::ifstream lf(g_launch_file, std::ios::binary);
     if (lf) {
         uint32_t page = mem::AllocContiguous(0x1000, 0, 0xFFFFFFFF, 0x1000);

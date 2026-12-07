@@ -21,6 +21,7 @@
 
 #include "app/app.h"
 #include "core/diag.h"
+#include "core/reboot.h"
 #include "core/snapshot.h"
 #include "gpu/backend.h"
 #include "gpu/shaders.h"
@@ -151,6 +152,10 @@ uint32_t g_scratch_push = 0, g_scratch_size = 0;
 uint32_t g_walk = 0;  // first scratch command not read yet
 // the host's own guest memory, kept here for a quick load to put back (core/snapshot.h)
 uint32_t g_vblank_info = 0;  // what VerticalBlank hands the title's callback
+bool g_vblank_started = false;
+// the frame buffers made last: surfaces of the same shape are kept, a title wraps their memory in textures of its own
+// across a Reset
+std::array<uint32_t, 5> g_made_buffers{};
 std::array<uint32_t, 4> g_switch_headers{};  // SwitchTexture's header for each stage
 
 uint32_t Dev(uint32_t off) { return R32(kDevice + off); }
@@ -294,11 +299,9 @@ void SetFrameBuffers(const char* caller, uint32_t pp) {
          auto_depth, depth_fmt, interval, R32(pp + 0x28));
     uint32_t color_fmt = gpu::LinearColorFormat(fmt);
     uint32_t zf = auto_depth ? gpu::LinearDepthFormat(depth_fmt) : 0;
-    // surfaces of the same shape are kept: a title wraps their memory in textures of its own across a Reset
-    static std::array<uint32_t, 5> made{};
     std::array<uint32_t, 5> asked{w, h, color_fmt, std::min<uint32_t>(count + 1, 3), zf};
-    if (asked != made) {
-        made = asked;
+    if (asked != g_made_buffers) {
+        g_made_buffers = asked;
         g_buffer_count = asked[3];
         for (uint32_t i = 0; i < g_buffer_count; i++) g_buffers[i] = NewSurface(w, h, color_fmt, 4);
         g_depth = zf ? NewSurface(w, h, zf, zf == 0x30 || zf == 0x31 ? 2 : 4) : 0;  // 0x30 LIN_D16, 0x31 LIN_F16
@@ -410,11 +413,10 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
         // notification event, signalled
         SetDev(XDK_CDevice_VBlankEvent, 0x00040000);
         SetDev(XDK_CDevice_VBlankEvent + 4, 1);
-        static bool started = false;
         // made here, on the title's thread: at the same place in every run
         if (!g_vblank_info) g_vblank_info = mem::AllocSystem(12);
-        if (!started) StartHostThread("vertical blank", VerticalBlank);
-        started = true;
+        if (!g_vblank_started) StartHostThread("vertical blank", VerticalBlank);
+        g_vblank_started = true;
     }
     ApplyDefaultStates(ctx);
     if (a[5]) W32(a[5], kDevice);
@@ -1885,6 +1887,38 @@ struct SavedDevice : snapshot::Part {
 };
 
 }  // namespace
+
+// an in-place reboot (core/reboot.h), the render thread drained: the device as before the first CreateDevice. The
+// renderer stays and is sent the whole state again by the next device; guest memory is all new, so every texture and
+// surface is compared with its bytes again.
+void d3d::Reset() {
+    std::lock_guard<DeviceLock> lock(g_lock);
+    if (g_backend) g_backend->Flush();
+    g_state = gpu::State{};
+    g_vs.clear();
+    g_ps.clear();
+    g_buffers = {};
+    g_buffer_count = 2;
+    g_depth = 0;
+    g_made_buffers = {};
+    g_ms_x = g_ms_y = 1;
+    g_bb_x = g_bb_y = 1;
+    g_scratch_push = g_scratch_size = g_walk = 0;
+    g_vblank_info = 0;
+    g_vblank_started = false;  // the vertical blank thread ended with the machine
+    g_switch_headers = {};
+    g_own_constants = false;
+    g_program_memory = {};
+    g_selected.clear();
+    g_up_ring = g_up_pos = g_up_header = 0;
+    g_up_fence[0] = g_up_fence[1] = 0;
+    g_push_begin = 0;
+    g_im_prim = g_im_mask = 0;
+    g_im_vertices.clear();
+    g_im_layout = g_im_layout_n = 0;
+    g_constant_register = g_constant_component = 0;
+    gpu::MarkAllDirty();
+}
 
 void d3d::Drain() {
     std::lock_guard<DeviceLock> lock(g_lock);

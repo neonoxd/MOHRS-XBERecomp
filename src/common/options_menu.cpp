@@ -823,7 +823,7 @@ void MenuFile(X86Context& ctx, uint8_t* base, GuestFunction original) {
     if (!made->data.empty()) {
         bool fresh = false;
         va = made->block.Hold(made->data, &fresh);
-        if (fresh && made->copies++) LOGR("Menus: %s copied again, a quick load took the last copy", file.c_str());
+        if (fresh && made->copies++) LOGR("Menus: %s copied again, a quick load or a reboot took the last copy", file.c_str());
     }
     // the stock list when its entry could not be added; no screen without a pattern (nor ConfirmQuit.fng's Yes,
     // which would quit to the shell)
@@ -916,5 +916,7 @@ void MenuMessage(X86Context& ctx) {
     LOGI("Menus: exit to desktop");
     PostMessageW(static_cast<HWND>(app::Window()), WM_CLOSE, 0, 0);
 }
+
+void ResetMenuState() { g_key_wait = {}; }
 
 }  // namespace game

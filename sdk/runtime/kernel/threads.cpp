@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <memory>
 
 #include "kernel/kernel.h"
@@ -15,8 +16,19 @@ namespace {
 
 thread_local ThreadRef t_current;
 std::mutex g_threads_lock;
+std::condition_variable g_threads_cv;  // a thread ended, for an in-place reboot waiting on them all
 std::vector<ThreadRef> g_threads;
 std::atomic<uint32_t> g_next_id{0x10};
+struct StartInfo {
+    uint32_t system_routine, start_routine, start_context;
+};
+std::unordered_map<Thread*, StartInfo> g_start;
+std::mutex g_start_lock;
+// the machine a thread belongs to: an in-place reboot starts the next one, and every thread of the last one ends
+std::atomic<uint32_t> g_generation{1};
+thread_local uint32_t t_generation = 0;  // 0 on threads that run no guest code
+thread_local bool t_reboots = false;     // this thread finishes the in-place reboot once it has left the guest
+std::vector<ThreadRef> g_host_threads;   // under g_threads_lock, end only at an in-place reboot
 
 // guest structures per thread
 constexpr uint32_t kKpcrSize = 0x400;
@@ -75,6 +87,7 @@ void Unregister(Thread* t) {
     std::lock_guard<std::mutex> lock(g_threads_lock);
     g_threads.erase(std::remove_if(g_threads.begin(), g_threads.end(), [t](const ThreadRef& r) { return r.get() == t; }),
                     g_threads.end());
+    g_threads_cv.notify_all();
 }
 
 void MarkExited(Thread& t, uint32_t code) {
@@ -108,6 +121,43 @@ void Spawn(std::function<void()> fn) {
 
 }  // namespace
 
+bool Doomed() { return t_generation && t_generation != g_generation.load(); }
+
+void ThrowIfDoomed() {
+    if (Doomed() && !std::uncaught_exceptions()) throw Unwind{};
+}
+
+void EndGeneration() {
+    g_generation.fetch_add(1);
+    for (const ThreadRef& t : Threads()) {
+        std::lock_guard<std::mutex> lock(t->apc_lock);
+        t->resume_cv.notify_all();
+    }
+}
+
+void RebootAfterUnwind() { t_reboots = true; }
+
+bool WaitThreadsEnded(int timeout_ms) {
+    std::unique_lock<std::mutex> lock(g_threads_lock);
+    return g_threads_cv.wait_for(lock, std::chrono::milliseconds(timeout_ms),
+                                 [] { return g_threads.empty() && g_host_threads.empty(); });
+}
+
+void LogThreadsLeft() {
+    std::lock_guard<std::mutex> lock(g_threads_lock);
+    for (const ThreadRef& t : g_threads) LOGR("reboot: guest thread %X has not ended", t->id);
+    for (const ThreadRef& t : g_host_threads) LOGR("reboot: host thread %X has not ended", t->id);
+}
+
+void ResetThreads() {
+    std::lock_guard<std::mutex> lock(g_threads_lock);
+    g_threads.clear();
+    g_host_threads.clear();
+    g_next_id = 0x10;
+    std::lock_guard<std::mutex> start(g_start_lock);
+    g_start.clear();
+}
+
 Thread* Current() { return t_current.get(); }
 ThreadRef CurrentRef() { return t_current; }
 X86Context& CurrentContext() { return *t_current->ctx; }
@@ -117,16 +167,12 @@ std::vector<ThreadRef> Threads() {
     return g_threads;
 }
 
-struct StartInfo {
-    uint32_t system_routine, start_routine, start_context;
-};
-static std::unordered_map<Thread*, StartInfo> g_start;
-static std::mutex g_start_lock;
 
 ThreadRef CreateThread(uint32_t stack_size, uint32_t tls_size, uint32_t system_routine, uint32_t start_routine,
                        uint32_t start_context, bool suspended) {
     auto t = std::make_shared<Thread>();
     t->id = g_next_id.fetch_add(4);
+    t->generation = g_generation.load();
     SetupGuestBlocks(*t, stack_size, tls_size);
     Bind(t, t->ethread);
     if (suspended) t->suspend = 1;
@@ -139,6 +185,7 @@ void StartThread(ThreadRef t) {
     Register(t);
     Spawn([t] {
         t_current = t;
+        t_generation = t->generation;
         char name[32];
         std::snprintf(name, sizeof(name), "guest %X", t->id);
         NameHostThread(name);
@@ -146,7 +193,7 @@ void StartThread(ThreadRef t) {
         InitContext(*t, ctx);
         {
             std::unique_lock<std::mutex> lock(t->apc_lock);
-            t->resume_cv.wait(lock, [&] { return t->suspend.load() <= 0; });
+            t->resume_cv.wait(lock, [&] { return t->suspend.load() <= 0 || Doomed(); });
         }
         StartInfo si;
         {
@@ -154,23 +201,35 @@ void StartThread(ThreadRef t) {
             si = g_start[t.get()];
             g_start.erase(t.get());
         }
-        LOGI("thread %X starts at %08X (%08X, %08X)", t->id, si.system_routine ? si.system_routine : si.start_routine,
-             si.start_routine, si.start_context);
-        EnterGuest();
-        uint32_t code;
-        if (si.system_routine)
-            code = CallGuest(ctx, si.system_routine, {si.start_routine, si.start_context});
-        else
-            code = CallGuest(ctx, si.start_routine, {si.start_context});
-        LeaveGuest();
-        LOGI("thread %X returned %08X", t->id, code);
+        uint32_t code = 0;
+        try {
+            ThrowIfDoomed();
+            LOGI("thread %X starts at %08X (%08X, %08X)", t->id, si.system_routine ? si.system_routine : si.start_routine,
+                 si.start_routine, si.start_context);
+            EnterGuest();
+            if (si.system_routine)
+                code = CallGuest(ctx, si.system_routine, {si.start_routine, si.start_context});
+            else
+                code = CallGuest(ctx, si.start_routine, {si.start_context});
+            LeaveGuest();
+            LOGI("thread %X returned %08X", t->id, code);
+        } catch (const Unwind&) {
+            // an in-place reboot ended its machine (kernel/reboot.cpp)
+            LeaveGuest();
+            LOGI("thread %X ended for the reboot", t->id);
+        }
         MarkExited(*t, code);
         Unregister(t.get());
         t_current.reset();
+        if (t_reboots) {
+            // no guest thread any more: the host thread that starts the next machine
+            t_reboots = false;
+            t_generation = 0;
+            FinishReboot();
+        }
     });
 }
 
-static std::vector<ThreadRef> g_host_threads;  // under g_threads_lock, never end
 
 std::vector<ThreadRef> HostThreads() {
     std::lock_guard<std::mutex> lock(g_threads_lock);
@@ -180,6 +239,7 @@ std::vector<ThreadRef> HostThreads() {
 void StartHostThread(const char* name, std::function<void(X86Context&)> fn) {
     auto t = std::make_shared<Thread>();
     t->id = g_next_id.fetch_add(4);
+    t->generation = g_generation.load();
     SetupGuestBlocks(*t, 0x20000, 0x100);
     Bind(t, t->ethread);
     {
@@ -189,10 +249,21 @@ void StartHostThread(const char* name, std::function<void(X86Context&)> fn) {
     std::string n = name;
     Spawn([t, fn, n] {
         t_current = t;
+        t_generation = t->generation;
         NameHostThread(n.c_str());
         X86Context ctx;
         InitContext(*t, ctx);
-        fn(ctx);
+        try {
+            fn(ctx);
+        } catch (const Unwind&) {
+            LeaveGuest();
+            LOGI("host thread %s (%X) ended for the reboot", n.c_str(), t->id);
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_threads_lock);
+            std::erase(g_host_threads, t);
+            g_threads_cv.notify_all();
+        }
         t_current.reset();
     });
 }
@@ -226,7 +297,9 @@ void SuspendPoint() {
     if (!t || t->suspend.load() <= 0) return;
     BlockScope blocked;
     std::unique_lock<std::mutex> lock(t->apc_lock);
-    t->resume_cv.wait(lock, [&] { return t->suspend.load() <= 0; });
+    t->resume_cv.wait(lock, [&] { return t->suspend.load() <= 0 || Doomed(); });
+    lock.unlock();
+    ThrowIfDoomed();
 }
 
 void QueueApc(Thread& t, uint32_t routine, uint32_t a1, uint32_t a2, uint32_t a3) {
