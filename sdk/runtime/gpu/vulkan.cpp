@@ -26,6 +26,7 @@
 #include "core/diag.h"
 #include "core/log.h"
 #include "gpu/backend_common.h"
+#include "gpu/ext.h"
 #include "gpu/spirv.h"
 #include "gpu/texturedumper.h"
 #include "kernel/kernel.h"
@@ -398,6 +399,7 @@ struct Tex {
     Tex* swap = nullptr;        // the texture pack's image drawn in its place
     uint64_t pack_key = 0;      // its pack image is still loading
     uint32_t pack_gen = 0;      // texturedumper::Generation the key was taken at, 0 after new bytes
+    uint8_t flags = 0;          // Extension::Decoded's
 };
 
 // a draw's four texture stages: BindStageTexturesAndTargets fills them, the constants, views and samplers read them
@@ -506,7 +508,7 @@ Use UseOf(VkImageLayout l, bool depth) {
     }
 }
 
-class VulkanBackend final : public Backend {
+class VulkanBackend final : public Backend, public Context {
 public:
     ~VulkanBackend() override;
     bool Init(uint32_t width, uint32_t height) override;
@@ -530,6 +532,13 @@ public:
     void GetReport(uint32_t report) override { reports_.push_back({report, counted_}); }
     void WaitGpuFrame(uint64_t n) override;
     bool Lost() override { return lost_; }
+
+    float Scale() const override { return scale_; }
+    void GuestSize(uint32_t& w, uint32_t& h) const override {
+        w = guest_w_;
+        h = guest_h_;
+    }
+    uint64_t Presents() const override { return presents_; }
 
 private:
     struct Frame {
@@ -629,7 +638,7 @@ private:
     VkPipeline EnsurePipeline(const PsoKey& k, ID3DBlob* vs, ID3DBlob* ps);
     VkPipeline CreatePipeline(const PsoKey& k, ID3DBlob* vs, ID3DBlob* ps);
     VkShaderModule EnsurePointShader(bool sprite);
-    bool UploadConstants(const State& s, const DrawShaders& sh, const PsoKey& k, const DrawTextures& stages,
+    bool UploadConstants(const State& s, const Assembled& a, const DrawShaders& sh, const PsoKey& k, const DrawTextures& stages,
                          GuestExtent size, DrawConstants& c, Bindings& b);
     void SetTextureViewsAndSamplers(const State& s, const Assembled& a, const DrawTextures& stages, Bindings& b);
     VkSampler EnsureSampler(const SamplerDesc& d);
@@ -737,6 +746,8 @@ private:
     bool attachments_written_ = false;  // an instance ended since the last barrier over attachment writes
 
     bool colorspace_ext_ = false;  // the instance can ask swap chains for HDR10
+    bool surface_caps2_ = false;   // the instance has VK_KHR_get_surface_capabilities2, which the next needs
+    bool no_exclusive_ = false;    // the device has VK_EXT_full_screen_exclusive: swap chains refuse exclusive mode
     // Windows HDR on the window's display: the swap chain is HDR10, SDR encoded as Windows shows it, rather than left
     // to the driver, whose SDR shows darker than Direct3D's
     ComPtr<IDXGIFactory4> factory_;
@@ -788,6 +799,7 @@ private:
     uint32_t guest_w_ = 640;
     uint32_t guest_h_ = 480;
     float scale_ = 1.0f;
+    Extension* ext_ = nullptr;  // the title's, when it runs on Vulkan (Renderer)
 
     // surfaces locked without a wait: copies in flight, the newest finished one goes to guest memory
     struct Late {
@@ -862,7 +874,13 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     if (!InitUi()) return false;
     scale_ = app::RenderScale(guest_h_);
     texturedumper::Update();
-    LOGR("vulkan: %ux%u guest, %ux%u window, render scale %.3f", width, height, bb_w_, bb_h_, scale_);
+    ext_ = g_extension.get();
+    if (ext_) {
+        ext_->Settings();
+        ext_->Reset(*this);
+    }
+    LOGR("vulkan: %ux%u guest, %ux%u window, render scale %.3f, exclusive fullscreen %s", width, height, bb_w_, bb_h_,
+         scale_, no_exclusive_ ? "refused" : "up to the driver");
     started_ = true;
     g_started++;
     return true;
@@ -933,6 +951,8 @@ bool VulkanBackend::CreateInstance() {
     vkEnumerateInstanceExtensionProperties(nullptr, &n, available.data());
     colorspace_ext_ = HasExtension(available, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
     if (colorspace_ext_) extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+    surface_caps2_ = HasExtension(available, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+    if (surface_caps2_) extensions.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
     VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     ci.pApplicationInfo = &ai;
     ci.enabledExtensionCount = uint32_t(extensions.size());
@@ -1063,6 +1083,10 @@ bool VulkanBackend::CreateDevice() {
 
     std::vector<const char*> names = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME};
     if (custom_border_) names.push_back(VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME);
+    // left to the driver, a window covering the monitor may be given the display exclusively: alt-tab then blanks
+    // the screen as a mode change does. Direct3D 12's flip model swap chain stays composed (or flips independently).
+    no_exclusive_ = surface_caps2_ && HasExtension(ext, VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME);
+    if (no_exclusive_) names.push_back(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME);
     VkPhysicalDeviceCustomBorderColorFeaturesEXT want_border{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT};
     want_border.customBorderColors = want_border.customBorderColorWithoutFormat = VK_TRUE;
@@ -2002,6 +2026,7 @@ VkImageView VulkanBackend::BindTargetTexture(const State& s, int stage, const Te
         stages.wide[stage] = k;
         info.flags |= kTexWide;
     }
+    if (ext_) ext_->Sampled(d, &t, 0, info);
     // the console reads the pixels it is about to overwrite: give the draw a copy
     if (feedback) return Feedback(t);
     if (t.depth) info.shadow = ShadowDepthKind(d.format);
@@ -2048,6 +2073,7 @@ VkImageView VulkanBackend::BindGuestTexture(const State& s, int stage, const Tex
     const Tex& drawn = tx.swap ? *tx.swap : tx;
     stages.levels[stage] = drawn.levels;
     if (fi.depth) info.shadow = ShadowDepthKind(d.format);
+    if (ext_) ext_->Sampled(d, nullptr, tx.flags, info);
     return drawn.img.view;
 }
 
@@ -2120,6 +2146,7 @@ void VulkanBackend::UploadTexture(Tex& tx, const TextureDesc& d, const uint8_t* 
         for (uint32_t l = 0; l < tx.levels; l++) {
             uint32_t pitch;
             DecodeLevel(d, l, f, p, colours, px, pitch);
+            if (ext_) ext_->Decoded(d, Format(d.format), f, l, px, pitch, tx.flags);
             UploadTextureLevel(tx, f, l, px, pitch);
         }
     }
@@ -2299,7 +2326,7 @@ VkShaderModule VulkanBackend::EnsurePointShader(bool sprite) {
 }
 
 // false when the ring has no room left for them
-bool VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const PsoKey& k,
+bool VulkanBackend::UploadConstants(const State& s, const Assembled& a, const DrawShaders& sh, const PsoKey& k,
                                     const DrawTextures& stages, GuestExtent size, DrawConstants& c, Bindings& b) {
     FillSurfaceConstants(s, size, c);
     // points: host pixels per console pixel, also keeps them off the far edge pull out of screen passes
@@ -2318,6 +2345,10 @@ bool VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
     Alloc dc = Upload(sizeof(c), ubo_align_);
     if (!vc.cpu || !dc.cpu) return false;
     std::memcpy(vc.cpu, s.vsc.data(), s.vsc.bytes());
+    // the extension reads and edits the uploaded copy
+    auto* vsc = reinterpret_cast<float(*)[4]>(vc.cpu);
+    if (ext_) ext_->Constants(vsc, c.ext, bound_rt_, k.blend ? k.src : 1);
+    if (ext_) ext_->ScreenX(s, a, vsc, bound_rt_, c.screen);
     std::memcpy(dc.cpu, &c, sizeof(c));
     b.cb[0] = {vc.buffer, vc.offset, s.vsc.bytes()};
     b.cb[1] = {dc.buffer, dc.offset, sizeof(c)};
@@ -2485,6 +2516,14 @@ void VulkanBackend::DrawGeometry(const Assembled& a) {
     vkCmdDrawIndexed(Cmd(), a.index_count, 1, 0, a.base_vertex, 0);
 }
 
+// the extension's EndDraw however the draw ends
+struct DrawEnd {
+    Extension* e;
+    ~DrawEnd() {
+        if (e) e->EndDraw();
+    }
+};
+
 void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
     if (SpriteOnStage3(s, prim)) {
         Draw(SpriteStageZero(s), prim, start, count, indices);
@@ -2494,6 +2533,8 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     g_perf.draws++;
     if (cap_.file) CapStep(s.rt);
     if (DepthCopy(s)) return;
+    DrawEnd draw_end{ext_};
+    if (ext_) ext_->BeginDraw(s);
     Assembled& a = asm_;
     {
         PerfScope perf_assemble{g_perf.assemble};
@@ -2504,6 +2545,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     // a level's first frame may draw everything once: past the ring every upload would be a buffer of its own
     if (CurrentFrame().used > kUploadSize - kUploadReserve) Submit(true);
     if (!BindTargets(s)) return;
+    if (ext_) ext_->Bound(*this, s, bound_rt_, bound_ds_, a.pretransformed);
 
     // vertex shader
     DrawShaders sh = ClassifyShaders(s, a, count);
@@ -2532,7 +2574,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     SurfaceSize(bound_rt_ ? s.rt : s.zs, size.w, size.h);
     DrawConstants c{};
     Bindings b{};
-    if (!UploadConstants(s, sh, k, stages, size, c, b)) return;
+    if (!UploadConstants(s, a, sh, k, stages, size, c, b)) return;
     if (cap_.file) {
         WriteDrawLine(cap_, s, {prim, count, bound_ds_ ? s.zs.data : 0}, k, c);
         CaptureTextures(s, stages);
@@ -2890,6 +2932,9 @@ bool VulkanBackend::CreateSwapChain(uint32_t w, uint32_t h, bool vsync, bool hdr
     ci.presentMode = PresentMode(vsync);
     ci.clipped = VK_TRUE;
     ci.oldSwapchain = swapchain_;
+    VkSurfaceFullScreenExclusiveInfoEXT exclusive{VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT};
+    exclusive.fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT;
+    if (no_exclusive_) ci.pNext = &exclusive;
     VkSwapchainKHR fresh = VK_NULL_HANDLE;
     if (vkCreateSwapchainKHR(device_, &ci, nullptr, &fresh) != VK_SUCCESS) {
         LOGE("vulkan: no swap chain");
@@ -3031,9 +3076,8 @@ void VulkanBackend::DrawHdr10Frame(Target* t, Image& bb) {
 }
 
 void VulkanBackend::BlitFrame(Target& t) {
-    // 16:9 when the console reports a widescreen display, else 4:3
-    bool wide = app::Widescreen();
-    float aspect = wide ? 16.0f / 9.0f : 4.0f / 3.0f;
+    // 16:9 (or the title's wider shape) when the console reports a widescreen display, else 4:3
+    float aspect = app::FrameAspect();
     float w = float(bb_w_);
     float h = float(bb_h_);
     float vw = std::min(w, h * aspect);
@@ -3041,7 +3085,8 @@ void VulkanBackend::BlitFrame(Target& t) {
     float uv[4] = {0, 0, 1, 1};
     SetViewport((w - vw) / 2, (h - vh) / 2, vw, vh);
     SetScissor({0, 0, LONG(bb_w_), LONG(bb_h_)});
-    Blit(t.img.view, uv, {.gamma = gamma_});
+    const app::Settings& set = app::Get();
+    Blit(t.img.view, uv, {.gamma = gamma_, .gamma_power = app::PictureGamma(set), .black = app::PictureBlack(set)});
 }
 
 void VulkanBackend::RenderUi() {
@@ -3144,9 +3189,11 @@ void VulkanBackend::WaitGpuFrame(uint64_t n) { WaitValue(present_value_[n % (kFr
 void VulkanBackend::ApplySettings() {
     if (texturedumper::Update()) ReleasePackTextures();
     float want = app::RenderScale(guest_h_);
-    if (std::fabs(want - scale_) <= 1e-4f) return;
+    bool remake = ext_ && ext_->Settings();
+    if (std::fabs(want - scale_) <= 1e-4f && !remake) return;
     ReleaseTargets();
     scale_ = want;
+    if (ext_) ext_->Reset(*this);
 }
 
 // filters src into down, a w x h BGRA image made on first use, left as a copy source

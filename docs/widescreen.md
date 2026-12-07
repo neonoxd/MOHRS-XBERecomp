@@ -16,7 +16,7 @@ setting changes; resizing a window does not change the shape, the picture is fit
 
 | Part | Where | What |
 |---|---|---|
-| Presentation | `BlitFrame`, `sdk/runtime/gpu/d3d12.cpp` | the frame fitted into the window at `FrameAspect` |
+| Presentation | `BlitFrame`, `sdk/runtime/gpu/d3d12.cpp` and `vulkan.cpp` | the frame fitted into the window at `FrameAspect` |
 | 3D view | `WidenView`, after `SetFov` (default.xbe `0x82BA0`, moh3rdc.xbe `0x754F0`) | the camera's horizontal tangent (`+0x40`) times `widen`, vertical kept (Hor+) |
 | 3D projection's aspect | `ProjectionAspect`, `[[hook]]` before the renderer call in the projection build | the game's own angle ratio times `widen`, see below |
 | HUD, text, menus | `Hud::ScreenX`, `src/common/widescreen.cpp` | 2D draws on the frame squeezed toward the centre by `1/widen`, so they keep their shape in the middle 4:3 |
@@ -27,6 +27,16 @@ The squeeze leaves a vertex on the frame's left or right edge where it is, so fu
 the cinematic letterbox bars, fades) stay full width.
 
 The player camera's near plane is pulled in while the view is widened, see [fov.md](fov.md).
+
+## Renderers
+
+The HUD squeeze is a renderer extension (`Hud`, `src/common/widescreen.cpp`, installed by `StartWidescreen`). It
+uses only the draw hooks of `sdk/runtime/gpu/ext.h` (`Bound` for the frame's size, `BeginDraw`, `Decoded`,
+`Sampled`, `ScreenX`), which the Direct3D 12 and Vulkan renderers call; `ScreenX` fills `DrawConstants::screen`,
+which the vertex shader code shared by both applies. `Hud::Runs` names those two, so `renderer` in `settings.toml`
+picks either. Direct3D 11 does not call the hooks: with it set, `gpu::Renderer` draws with Direct3D 12 instead.
+The Direct3D 12 only parts of the interface (target keys and formats, `Resolve`, the command list) are in
+`ext_d3d12.h`.
 
 ## Projection
 

@@ -931,7 +931,9 @@ void WriteBmp(const CaptureLog& cap, const char* name, const std::vector<uint8_t
     fclose(f);
 }
 
-app::Renderer Renderer(app::Renderer setting) { return g_extension ? app::Renderer::D3D12 : setting; }
+app::Renderer Renderer(app::Renderer setting) {
+    return g_extension && !g_extension->Runs(setting) ? app::Renderer::D3D12 : setting;
+}
 
 std::unique_ptr<Backend> CreateRenderer(app::Renderer setting) {
     switch (Renderer(setting)) {

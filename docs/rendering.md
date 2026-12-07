@@ -55,6 +55,15 @@ other sets a ramp it is given. The SDK keeps the ramp as a 256 x 1 lookup and sk
 | Ramp set from a given one | `0x170950` | `0x169D20` |
 | `D3DDevice_SetGammaRamp` | `0x1BB7E0` | `0x1B4BE0` |
 
+## Exclusive fullscreen on Vulkan
+
+The window is a popup covering the monitor in fullscreen and borderless. Left to its default, a Vulkan driver may
+give such a window the display exclusively; alt-tab then blanks the screen for a moment, as a mode change does.
+Where the device has `VK_EXT_full_screen_exclusive` (with `VK_KHR_get_surface_capabilities2` on the instance), the
+Vulkan renderer creates its swap chain with `VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT`, so it stays composed as the
+Direct3D 12 flip model swap chain does. The `vulkan:` start line in the log says whether it was refused or left to
+the driver.
+
 ## Dust volumes
 
 A room's floating dust is a dust volume: one draw of camera-facing quads that the game generates every frame from a

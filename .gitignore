@@ -43,3 +43,4 @@ dumps/
 
 # Local temporary folder
 .local
+*.lnk

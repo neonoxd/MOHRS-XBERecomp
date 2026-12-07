@@ -37,7 +37,7 @@
 #include "core/log.h"
 #include "gpu/backend.h"
 #include "gpu/backend_common.h"
-#include "gpu/ext.h"
+#include "gpu/ext_d3d12.h"
 #include "gpu/shader_cache.h"
 #include "gpu/shaders.h"
 #include "gpu/texture.h"
@@ -193,7 +193,7 @@ struct DrawBinds {
     uint32_t samplers = UINT32_MAX;
 };
 
-class D3D12Backend final : public Backend, public Context {
+class D3D12Backend final : public Backend, public D3D12Context {
 public:
     ~D3D12Backend() override;
     bool Init(uint32_t width, uint32_t height) override;

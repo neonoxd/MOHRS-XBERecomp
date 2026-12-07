@@ -119,7 +119,10 @@ bool DrawX(const gpu::Assembled& a, const Placement& p, const float (*vsc)[4], f
 
 class Hud : public gpu::Extension {
 public:
-    bool Bound(gpu::Context& c, const gpu::State&, gpu::Target*, gpu::Target*, bool) override {
+    // only the draw hooks, which both call
+    bool Runs(app::Renderer r) const override { return r == app::Renderer::D3D12 || r == app::Renderer::Vulkan; }
+
+    bool Bound(gpu::Context& c, const gpu::State&, gpu::TargetBase*, gpu::TargetBase*, bool) override {
         c.GuestSize(frame_w_, frame_h_);
         return false;
     }
@@ -142,7 +145,7 @@ public:
         flags |= kMaskTexture;
     }
 
-    void Sampled(const gpu::TextureDesc& d, const gpu::Target* t, uint8_t flags, gpu::TexInfo&) override {
+    void Sampled(const gpu::TextureDesc& d, const gpu::TargetBase* t, uint8_t flags, gpu::TexInfo&) override {
         masked_ = masked_ || (flags & kMaskTexture);
         uint32_t movie = g_movie.load(std::memory_order_relaxed);
         if (!t && movie && d.width == (movie >> 16) && d.height == (movie & 0xFFFF)) {
@@ -154,7 +157,7 @@ public:
         }
     }
 
-    void ScreenX(const gpu::State& s, const gpu::Assembled& a, const float (*vsc)[4], const gpu::Target* rt,
+    void ScreenX(const gpu::State& s, const gpu::Assembled& a, const float (*vsc)[4], const gpu::TargetBase* rt,
                  float* screen) override {
         // the frame's own target with a depth test that always passes, as the HUD and menus have it: no 3D effect
         // projected on the CPU
