@@ -11,7 +11,9 @@
 #include <algorithm>
 #include <cwctype>
 #include <fstream>
+#include <string>
 #include <string_view>
+#include <utility>
 
 #include "app/app.h"
 #include "core/log.h"
@@ -52,6 +54,75 @@ bool ReadHostFile(const fs::path& path, std::vector<uint8_t>& out) {
     if (!f) return false;
     out.assign(std::istreambuf_iterator<char>(f), {});
     return true;
+}
+
+// The unknown release question: a message box's Yes, No and Cancel, renamed as it opens (and widened to fit). The
+// executable has no common controls 6 manifest, so there is no task dialog to give custom buttons.
+constexpr int kStart = IDYES, kAlways = IDNO, kQuit = IDCANCEL;
+const std::pair<int, const wchar_t*> kLabels[] = {{kStart, L"&Start"}, {kAlways, L"&Don't ask again"}, {kQuit, L"&Quit"}};
+HHOOK g_label_hook;
+
+void LabelButtons(HWND box) {
+    HWND buttons[3];
+    RECT rects[3];
+    for (int i = 0; i < 3; i++) {
+        buttons[i] = GetDlgItem(box, kLabels[i].first);
+        if (!buttons[i]) return;
+        SetWindowTextW(buttons[i], kLabels[i].second);
+        GetWindowRect(buttons[i], &rects[i]);
+        MapWindowPoints(nullptr, box, reinterpret_cast<POINT*>(&rects[i]), 2);
+    }
+    // the widest label with the button's height as its padding, all three that wide
+    int height = rects[0].bottom - rects[0].top, width = rects[0].right - rects[0].left;
+    HDC dc = GetDC(buttons[0]);
+    HGDIOBJ font = SelectObject(dc, HGDIOBJ(SendMessageW(buttons[0], WM_GETFONT, 0, 0)));
+    for (auto& [id, label] : kLabels) {
+        std::wstring text = label;
+        std::erase(text, L'&');
+        SIZE size{};
+        GetTextExtentPoint32W(dc, text.c_str(), int(text.size()), &size);
+        width = std::max(width, int(size.cx) + height);
+    }
+    SelectObject(dc, font);
+    ReleaseDC(buttons[0], dc);
+    // right aligned as before, the box wider when the row would pass its left margin
+    int gap = rects[1].left - rects[0].right;
+    RECT client;
+    GetClientRect(box, &client);
+    int margin = client.right - rects[2].right, left = rects[2].right - (3 * width + 2 * gap);
+    if (left < margin) {
+        RECT frame;
+        GetWindowRect(box, &frame);
+        int widen = margin - left;
+        SetWindowPos(box, nullptr, frame.left - widen / 2, frame.top, frame.right - frame.left + widen,
+                     frame.bottom - frame.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        left = margin;
+    }
+    for (int i = 0; i < 3; i++)
+        SetWindowPos(buttons[i], nullptr, left + i * (width + gap), rects[i].top, width, height,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+LRESULT CALLBACK LabelHook(int code, WPARAM wparam, LPARAM lparam) {
+    HHOOK hook = g_label_hook;
+    if (code == HCBT_ACTIVATE) {
+        UnhookWindowsHookEx(g_label_hook);
+        g_label_hook = nullptr;
+        LabelButtons(reinterpret_cast<HWND>(wparam));
+    }
+    return CallNextHookEx(hook, code, wparam, lparam);
+}
+
+int AskUnknownRelease(const fs::path& name) {
+    std::wstring text = name.filename().wstring() +
+                        L" is a different release of the game than this build was made from, and will most likely "
+                        L"crash.\n\nStart it anyway?\n\nDon't ask again starts it now and from now on without asking "
+                        L"(check_game_hash = false in settings.toml).";
+    g_label_hook = SetWindowsHookExW(WH_CBT, LabelHook, nullptr, GetCurrentThreadId());
+    int answer = MessageBoxW(nullptr, text.c_str(), kGame.short_title, MB_ICONWARNING | MB_YESNOCANCEL | MB_DEFBUTTON3);
+    if (g_label_hook) UnhookWindowsHookEx(g_label_hook);
+    g_label_hook = nullptr;
+    return answer;
 }
 
 }  // namespace
@@ -144,12 +215,13 @@ bool FindGame(GameFiles& game) {
         LOGW("Game: %s is another release, started without asking (check_game_hash = false)",
              other_name.string().c_str());
     } else {
-        std::wstring text = other_name.filename().wstring() +
-                            L" is a different release of the game than this build was made from, and will most likely "
-                            L"crash.\n\nStart it anyway?\n\n(check_game_hash = false in settings.toml starts it "
-                            L"without asking.)";
-        if (MessageBoxW(nullptr, text.c_str(), kGame.short_title, MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES)
-            return false;
+        int answer = AskUnknownRelease(other_name);
+        if (answer != kStart && answer != kAlways) return false;
+        if (answer == kAlways) {
+            Get().check_game_hash = false;
+            Save();
+            LOGR("Game: check_game_hash = false (Don't ask again)");
+        }
     }
     game = std::move(other);
     kernel::MountDisc(std::move(other_disc));

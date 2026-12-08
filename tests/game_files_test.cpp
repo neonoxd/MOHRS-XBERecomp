@@ -1,6 +1,6 @@
 // Host test with tiny synthetic XDVDFS images; no game files, game window or message boxes.
 // tools\dev.bat clang++ -std=c++20 -Isdk/runtime -Igenerated/game tests/game_files_test.cpp
-//     sdk/runtime/kernel/disc.cpp sdk/runtime/kernel/crypto.cpp -o re/game_files_test.exe
+//     sdk/runtime/kernel/disc.cpp sdk/runtime/kernel/crypto.cpp -luser32 -lgdi32 -o re/game_files_test.exe
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -18,7 +18,7 @@
 
 namespace {
 std::filesystem::path exe_dir;
-int messages = 0, reply = IDNO;
+int messages = 0, saves = 0, reply = IDCANCEL;
 UINT message_flags = 0;
 int TestMessageBox(HWND, LPCWSTR, LPCWSTR, UINT flags) {
     ++messages;
@@ -49,6 +49,7 @@ app::Settings& app::Get() {
     static Settings s;
     return s;
 }
+void app::Save() { ++saves; }
 void logx::Write(Level, const char*, ...) {}
 
 namespace {
@@ -61,7 +62,8 @@ void Check(bool ok, const char* what) {
 fs::path Begin(const char* name) {
     kernel::MountDisc(nullptr);
     messages = 0;
-    reply = IDNO;
+    saves = 0;
+    reply = IDCANCEL;
     message_flags = 0;
     exe_dir = fs::absolute(fs::path("re/game-files-test") / std::to_string(GetCurrentProcessId()) / name / "bin");
     fs::path assets = exe_dir.parent_path() / "assets";
@@ -147,8 +149,20 @@ int main() {
     assets = Begin("unknown");
     WriteIso(assets / "unknown.iso", "unknown");
     Check(!app::FindGame(game) && messages == 1 && (message_flags & MB_ICONWARNING), "unknown release retains warning and rejection");
+    Check((message_flags & MB_DEFBUTTON3) && (message_flags & MB_YESNOCANCEL), "Quit is the default answer");
     reply = IDYES;
     Check(app::FindGame(game) && messages == 2 && kernel::MountedDisc(), "unknown release can still be explicitly accepted");
+    Check(saves == 0 && app::Get().check_game_hash, "Start asks again next time");
+    kernel::MountDisc(nullptr);
+
+    assets = Begin("unknown-dont-ask-again");
+    WriteIso(assets / "unknown.iso", "unknown");
+    reply = IDNO;
+    Check(app::FindGame(game) && messages == 1 && kernel::MountedDisc(), "Don't ask again starts it");
+    Check(saves == 1 && !app::Get().check_game_hash, "Don't ask again saves check_game_hash = false");
+    kernel::MountDisc(nullptr);
+    Check(app::FindGame(game) && messages == 1 && saves == 1, "and the next start does not ask");
+    app::Get().check_game_hash = true;
     kernel::MountDisc(nullptr);
 
     assets = Begin("unknown-unchecked");
