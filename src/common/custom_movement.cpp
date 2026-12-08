@@ -414,6 +414,37 @@ void MovementQuery(X86Context& ctx, uint32_t index, uint32_t action) {
     ctx.eax = g_updating->jump ? 1 : 0;
 }
 
+namespace {
+
+struct MovementSave {
+    uint32_t movement, was;
+    Player players[kMaxPlayers];
+};
+
+}  // namespace
+
+void SaveMovementState(snapshot::Writer& w) {
+    MovementSave s{};
+    s.movement = uint32_t(CustomMovement());
+    s.was = uint32_t(g_was);
+    std::copy(std::begin(g_players), std::end(g_players), s.players);
+    w.Pod(uint32_t(sizeof s));
+    w.Pod(s);
+}
+
+bool RestoreMovementState(snapshot::Reader& r) {
+    MovementSave s{};
+    r.Expect(uint32_t(sizeof s));
+    r.Pod(s);
+    if (!r.ok || s.movement >= uint32_t(Movement::Count) || s.was >= uint32_t(Movement::Count)) return false;
+    SetCustomMovement(Movement(s.movement));
+    g_was = Movement(s.was);
+    std::copy(std::begin(s.players), std::end(s.players), g_players);
+    g_updating = nullptr;
+    g_own_blast = false;
+    return true;
+}
+
 void ResetMovementState() {
     for (Player& p : g_players) p = {};
     g_was = Movement::Off;

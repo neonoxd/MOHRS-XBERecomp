@@ -47,6 +47,10 @@ Movement CustomMovement();
 void SetCustomMovement(Movement movement);
 // an in-place reboot: the players moved are gone with the machine; the setting stays
 void ResetMovementState();
+// a quick save (src/common/quick_save.h), game thread: the setting and each player's movement (velocity, jump, faces
+// touched), put back by a load as they were at the save; false leaves them as they are (bytes from another build)
+void SaveMovementState(snapshot::Writer& w);
+bool RestoreMovementState(snapshot::Reader& r);
 const char* MovementName(Movement movement);
 // the first player's speed across in Quake's units a second (inches), for the overlay's counter (any thread): false
 // while off, or when no update set it in the last 250 ms (paused, the shell, not on foot)

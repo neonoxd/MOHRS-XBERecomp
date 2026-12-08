@@ -61,8 +61,9 @@ wheel steps through all your weapons, down for the next, up for the previous; lo
 zooms instead.
 
 Quick save and load are for testing, in single player during play. There is one slot, also written to
-quicksave\MOHRS.qsv: after a restart, start or continue any mission and press F9. A new version of the game
-cannot load an older version's quick save.
+quicksave\MOHRS.qsv: after a restart, start or continue any mission and press F9. A quick save keeps the cheats as
+they were when you saved, and a quick load switches them back to that. A new version of the game cannot load an
+older version's quick save.
 
 In menus, hover and left click to select an entry; right click goes back. The wheel moves through entries. On
 settings screens, click a label or displayed value to select its row, then click the arrows or use the wheel to

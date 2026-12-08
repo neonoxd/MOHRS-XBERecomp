@@ -230,6 +230,45 @@ void CheatFrame(X86Context& ctx, const CheatLayout& l) {
     }
 }
 
+namespace {
+
+struct CheatSave {
+    uint32_t on;  // bits as MOHRS_CHEATS
+    uint32_t reload_speed;
+    Byte bytes[size_t(Cheat::Count)];
+    bool god_applied, give_all;
+    uint32_t ring_built[kMaxPlayers];
+};
+
+}  // namespace
+
+void SaveCheatState(snapshot::Writer& w) {
+    CheatSave s{};
+    for (size_t c = 0; c < size_t(Cheat::Count); c++) s.on |= uint32_t(CheatOn(Cheat(c))) << c;
+    s.reload_speed = ReloadSpeed();
+    std::copy(std::begin(g_bytes), std::end(g_bytes), s.bytes);
+    s.god_applied = g_god_applied;
+    s.give_all = g_give_all;
+    std::copy(std::begin(g_ring_built), std::end(g_ring_built), s.ring_built);
+    w.Pod(uint32_t(sizeof s));
+    w.Pod(s);
+}
+
+bool RestoreCheatState(snapshot::Reader& r) {
+    CheatSave s{};
+    r.Expect(uint32_t(sizeof s));
+    r.Pod(s);
+    if (!r.ok) return false;
+    for (size_t c = 0; c < size_t(Cheat::Count); c++) SetCheat(Cheat(c), (s.on >> c) & 1);
+    SetReloadSpeed(s.reload_speed);
+    std::copy(std::begin(s.bytes), std::end(s.bytes), g_bytes);
+    g_god_applied = s.god_applied;
+    g_give_all = s.give_all;
+    std::copy(std::begin(s.ring_built), std::end(s.ring_built), g_ring_built);
+    LOGR("cheats: %x, quick reload %ux from the quick save", s.on, ReloadSpeed());
+    return true;
+}
+
 void ResetCheatState() {
     for (Byte& b : g_bytes) b = {};
     g_god_applied = false;

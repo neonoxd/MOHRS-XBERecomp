@@ -26,6 +26,7 @@
 #include <cstdint>
 
 #include "common/weapon_select.h"
+#include "core/snapshot.h"
 #include "cpu/x86_context.h"
 
 namespace game {
@@ -84,5 +85,10 @@ void CheatRingBuilt(uint32_t player);
 void CheatFrame(X86Context& ctx, const CheatLayout& layout);
 // an in-place reboot: what the cheats did to the last machine is gone with it; the switches stay
 void ResetCheatState();
+// a quick save (src/common/quick_save.h), game thread: the switches, Quick Reload's factor and what the cheats did
+// to the guest memory saved with them (the game's values under the bytes set, god mode's refill, the weapons given).
+// A load puts them back as they were at the save; false leaves them as they are (bytes from another build)
+void SaveCheatState(snapshot::Writer& w);
+bool RestoreCheatState(snapshot::Reader& r);
 
 }  // namespace game

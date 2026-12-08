@@ -1,4 +1,5 @@
 #pragma once
+#include "core/snapshot.h"
 #include "cpu/x86_ops.h"
 
 // A quick save of the whole machine: guest memory and the kernel's, the renderer's and the sound library's state
@@ -32,6 +33,14 @@ bool Has();
 // which a load leaves as they are: absolute guest times there are that far off.
 using AfterRestore = void (*)(int64_t clock_moved_ns);
 void SetAfterRestore(AfterRestore fn);
+
+// What the title keeps on the host that belongs with the machine's state (its switches, what they changed in guest
+// memory): save writes it at each save, and it is kept with the save, in memory and in the file; restore reads it back
+// at a load, after every part is back and before AfterRestore, with the world still stopped. Neither set: a save holds
+// nothing for the title.
+using SaveTitle = void (*)(Writer&);
+using RestoreTitle = void (*)(Reader&);
+void SetTitleState(SaveTitle save, RestoreTitle restore);
 
 // An in-place reboot (kernel/reboot.cpp) started a new machine. A save kept in memory from before is loaded as a later
 // run loads the file: its kernel objects are matched to the new machine's, not taken as they were.

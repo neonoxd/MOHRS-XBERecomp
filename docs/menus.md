@@ -102,7 +102,8 @@ The pause screen's **Preferences** gets a **Cheats** entry under PC Options (`Pr
 player and co-op; not the multiplayer `MPPreferences.fng`). The screen is made from the pause archive's `HUD.fng`
 like PC Options, with eight On/Off rows, Quick Reload (Off, 2x, 3x, 4x) and Custom Movement (Off,
 Quake). Left/right change a row at once, confirm keeps the rows, back puts them as
-they were on entry. The switches last for the session and are not written to `settings.toml` or the profile.
+they were on entry. The switches last for the session and are not written to `settings.toml` or the profile. A
+quick save holds them, and a quick load sets them as they were at the save (`docs/quick-save.md`).
 
 | Row | What it does |
 |---|---|

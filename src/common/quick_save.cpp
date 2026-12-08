@@ -14,6 +14,8 @@
 
 #include "app/app.h"
 #include "app/snapshot.h"
+#include "common/cheats.h"
+#include "common/custom_movement.h"
 #include "common/keep_bodies.h"
 #include "common/mouse_keyboard.h"
 #include "core/log.h"
@@ -71,9 +73,21 @@ std::vector<Step> ProbeSteps() {
     return out;
 }
 
+// the cheats' switches and state go with a save (src/common/cheats.h, custom_movement.h)
+void SaveTitle(snapshot::Writer& w) {
+    SaveCheatState(w);
+    SaveMovementState(w);
+}
+
+void RestoreTitle(snapshot::Reader& r) {
+    if (!RestoreCheatState(r) || !RestoreMovementState(r)) LOGR("quick save: the cheats in it could not be read, kept as they are");
+}
+
 }  // namespace
 
 void QuickSaveFrame(X86Context& ctx, const void* site) {
+    static const bool title = (snapshot::SetTitleState(SaveTitle, RestoreTitle), true);
+    (void)title;
     static bool save_held = false, load_held = false;
     static std::vector<Step> steps = ProbeSteps();
     static const Clock::time_point first = Clock::now();

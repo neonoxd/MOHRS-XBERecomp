@@ -35,7 +35,7 @@ namespace {
 
 constexpr int kStopMs = 2000;
 constexpr char kMagic[8] = {'X', 'B', 'E', 'S', 'N', 'A', 'P', 0};
-constexpr uint32_t kFormat = 2;
+constexpr uint32_t kFormat = 3;
 
 int64_t HostNs() {
     using namespace std::chrono;
@@ -103,8 +103,40 @@ struct Saved {
     uint32_t machine = 0;  // g_machine at the save
 };
 
+std::atomic<SaveTitle> g_save_title{nullptr};
+std::atomic<RestoreTitle> g_restore_title{nullptr};
+
+// the title's own state (SetTitleState), as its save wrote it
+struct TitlePart : Part {
+    std::vector<uint8_t> bytes;
+    void Restore(const RestoreInfo&) override {
+        if (RestoreTitle restore = g_restore_title.load()) {
+            Reader r(bytes.data(), bytes.size());
+            restore(r);
+        }
+    }
+    void Write(Writer& w) const override { w.Vec(bytes); }
+};
+
+PartRef SaveTitlePart() {
+    auto p = std::make_unique<TitlePart>();
+    if (SaveTitle save = g_save_title.load()) {
+        Writer w;
+        save(w);
+        p->bytes = std::move(w.out);
+    }
+    return p;
+}
+
+PartRef ReadTitlePart(Reader& r) {
+    auto p = std::make_unique<TitlePart>();
+    r.Vec(p->bytes);
+    return p;
+}
+
 using PartReader = PartRef (*)(Reader&);
-constexpr PartReader kReaders[] = {mem::ReadMemory, kernel::ReadObjects, dsound::ReadSound, d3d::ReadDevice, xapi::ReadPads};
+constexpr PartReader kReaders[] = {mem::ReadMemory, kernel::ReadObjects, dsound::ReadSound, d3d::ReadDevice, xapi::ReadPads,
+                                   ReadTitlePart};
 
 std::mutex g_lock;
 std::shared_ptr<const Saved> g_saved;
@@ -271,6 +303,7 @@ Result Save(X86Context& ctx, const void* site) {
     s->parts.push_back(dsound::SaveSound());
     s->parts.push_back(d3d::SaveDevice());
     s->parts.push_back(xapi::SavePads());
+    s->parts.push_back(SaveTitlePart());
     kernel::ResumeWorld();
     g_saved = s;
     LOGR("snapshot: saved on thread %X in %.1f ms (%.1f ms stopping %zu other threads)", self->id, MsSince(start), stopped,
@@ -370,6 +403,11 @@ Result Load(X86Context& ctx, const void* site) {
 }
 
 void SetAfterRestore(AfterRestore fn) { g_after_restore.store(fn); }
+
+void SetTitleState(SaveTitle save, RestoreTitle restore) {
+    g_save_title.store(save);
+    g_restore_title.store(restore);
+}
 
 void Reset() { g_machine.fetch_add(1); }
 

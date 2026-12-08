@@ -31,6 +31,7 @@ is refused if a thread does not park within 2 seconds. Each subsystem with state
 | `dsound::SaveSound` | Every voice and stream with its queued packets and play position, the listener, completed packets' callbacks still due |
 | `d3d::SaveDevice` | The device state, shaders, vertex program memory, push buffer position, the guest memory the device made for itself |
 | `xapi::SavePads` | The controller handles the game opened |
+| The title's state | What the game's host code set with `snapshot::SetTitleState`: the cheats (below) |
 
 A load restores the main thread's registers, all guest memory, the allocators, objects, voices and device state,
 then reruns the frame from its start. Left as they are:
@@ -40,6 +41,21 @@ then reruns the frame from its start. Left as they are:
 - The render thread's header copies in guest memory (`mem::KeepOnRestore`).
 - Host-only caches: textures and surfaces are re-compared with their bytes (`gpu::MarkAllDirty`), the renderer gets
   the whole device state again (`Tracked::MarkAll`).
+
+### Cheats
+
+The Cheats screen's switches are host state (`src/common/cheats.h`, `custom_movement.h`), and so is what they did to
+guest memory: the game's value under each cheat byte the frame sets (`0x20EDBC` and the others, listed in
+`docs/menus.md`), whether God Mode's refill was given, which player rings Give All Weapons has still to fill, and
+Custom Movement's per-player velocity, jump and faces touched. `QuickSaveFrame` (`src/common/quick_save.cpp`)
+gives the snapshot a save and a restore for them (`snapshot::SetTitleState`, `SaveCheatState` / `RestoreCheatState`,
+`SaveMovementState` / `RestoreMovementState`); a load puts them back after every part and before the cheats' frame
+runs, which then sets the bytes from the save's switches. The switches are also put in the environment
+(`MOHRS_CHEATS`, `MOHRS_RELOAD`, `MOHRS_MOVEMENT`) as the menu does, so a relaunch keeps them. The log says
+"cheats: N, quick reload Nx from the quick save".
+
+The game's values under the bytes are needed because a save made with a cheat on holds its byte as the frame set
+it: the restored value is what is put back when the cheat goes off.
 
 ### Guest memory the host keeps
 
