@@ -1,5 +1,5 @@
-// The game in assets: its files, or a disc image (.iso) with this executable's xbe on it. The xbe must be the one
-// this executable was recompiled from, or a compatible release declared by the game.
+// The game: the disc image (.iso) or folder of extracted files --game names, else the game in assets. The xbe must be
+// the one this executable was recompiled from, or a compatible release declared by the game.
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -7,6 +7,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <cwctype>
@@ -125,7 +126,66 @@ int AskUnknownRelease(const fs::path& name) {
     return answer;
 }
 
+std::wstring Wide(const char* text) {
+    int size = MultiByteToWideChar(CP_UTF8, 0, text, -1, nullptr, 0);
+    std::wstring out(size_t(size > 0 ? size - 1 : 0), L'\0');
+    if (size > 1) MultiByteToWideChar(CP_UTF8, 0, text, -1, out.data(), size);
+    return out;
+}
+
+// what the player must fix before the game can start: a message box, or in the setup step the launcher's line
+void TellMissing(const std::wstring& text) {
+    if (SetupStep()) SetupPrint(L"wrong-input game " + text);
+    else MessageBoxW(nullptr, text.c_str(), kGame.short_title, MB_ICONERROR);
+}
+
 }  // namespace
+
+bool CommandArgument(const wchar_t* line, std::wstring_view name, std::wstring* value) {
+    int count = 0;
+    LPWSTR* args = CommandLineToArgvW(line, &count);
+    if (!args) return false;
+    bool found = false;
+    for (int i = 1; i < count && !found; i++) {  // args[0] is the program
+        std::wstring_view arg = args[i];
+        if (arg == name) {
+            found = true;
+            bool next = i + 1 < count && std::wstring_view(args[i + 1]).substr(0, 2) != L"--";
+            if (value) *value = next ? args[i + 1] : L"";
+        } else if (arg.size() > name.size() && arg.substr(0, name.size()) == name && arg[name.size()] == L'=') {
+            found = true;
+            if (value) *value = arg.substr(name.size() + 1);
+        }
+    }
+    LocalFree(args);
+    return found;
+}
+
+bool& SetupStep() {
+    static bool step = false;
+    return step;
+}
+
+void SetupPrint(std::wstring_view line) {
+    // the launcher's pipe; started from a console instead, this GUI executable writes to that console
+    static HANDLE out = [] {
+        HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (h && h != INVALID_HANDLE_VALUE) return h;
+        if (!AttachConsole(ATTACH_PARENT_PROCESS)) return INVALID_HANDLE_VALUE;
+        return CreateFileW(L"CONOUT$", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0,
+                           nullptr);
+    }();
+    std::wstring one(line);
+    std::replace(one.begin(), one.end(), L'\n', L' ');  // one line each: the launcher reads them so
+    std::erase(one, L'\r');
+    int size = WideCharToMultiByte(CP_UTF8, 0, one.data(), int(one.size()), nullptr, 0, nullptr, nullptr);
+    std::string text(size_t(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, one.data(), int(one.size()), text.data(), size, nullptr, nullptr);
+    LOGR("Setup: %s", text.c_str());
+    text += "\n";
+    DWORD written = 0;
+    if (out != INVALID_HANDLE_VALUE) WriteFile(out, text.data(), DWORD(text.size()), &written, nullptr);
+}
 
 std::string Sha1(const std::vector<uint8_t>& data) {
     alignas(8) uint8_t ctx[128];
@@ -141,17 +201,33 @@ std::string Sha1(const std::vector<uint8_t>& data) {
     return hex;
 }
 
-bool FindGame(GameFiles& game) {
-    fs::path assets = FindAssets();
-    std::vector<fs::path> isos;
+bool FindGame(GameFiles& game, bool* declined) {
+    if (declined) *declined = false;
+    // --game: the one copy the player picked (RecompLauncher passes it); else the game in assets
+    std::wstring named;
+    bool given = CommandArgument(GetCommandLineW(), L"--game", &named);
+    fs::path loose;              // a folder that may hold the extracted files
+    std::vector<fs::path> isos;  // disc images, sorted
+    std::wstring reason;         // why the named copy cannot be used, for the player
     std::error_code ec;
-    if (!assets.empty())
-        for (auto& e : fs::directory_iterator(assets, ec)) {
+    if (given) {
+        fs::path path(named);
+        if (named.empty() || !fs::exists(path, ec)) {
+            TellMissing(named.empty() ? L"--game names no disc image or folder." : path.wstring() + L" was not found.");
+            return false;
+        }
+        if (fs::is_directory(path, ec)) loose = path;
+        else isos.push_back(path);
+        reason = path.filename().wstring() + L" has no " + Wide(IMAGE_XBE) +
+                 L": pick the game's disc image (.iso) or the folder its files were extracted to.";
+    } else if (loose = FindAssets(); !loose.empty()) {
+        for (auto& e : fs::directory_iterator(loose, ec)) {
             std::wstring ext = e.path().extension().wstring();
             std::transform(ext.begin(), ext.end(), ext.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
             if (ext == L".iso" && e.is_regular_file(ec)) isos.push_back(e.path());
         }
-    std::sort(isos.begin(), isos.end());
+        std::sort(isos.begin(), isos.end());
+    }
 
     // Prefer the exact build hash; otherwise the first supported copy, then offer an unknown release.
     // Within each group, extracted files precede sorted disc images.
@@ -159,7 +235,9 @@ bool FindGame(GameFiles& game) {
     std::unique_ptr<kernel::Disc> supported_disc, other_disc;
     bool have_supported = false;
     fs::path other_name;
-    auto consider = [&](const fs::path& name, std::vector<uint8_t> xbe, std::unique_ptr<kernel::Disc> disc) {
+    // dir: the game's folder, D: when no disc image is mounted
+    auto consider = [&](const fs::path& name, const fs::path& dir, std::vector<uint8_t> xbe,
+                        std::unique_ptr<kernel::Disc> disc) {
         std::string sha = Sha1(xbe);
         bool match = Runs(sha);
         bool compatible = std::any_of(kGame.supported_hashes.begin(), kGame.supported_hashes.end(), [&](const auto& entry) {
@@ -168,16 +246,16 @@ bool FindGame(GameFiles& game) {
         LOGR("Game: %s in %s, sha1 %s%s", IMAGE_XBE, name.string().c_str(), sha.c_str(),
              match ? "" : compatible ? ", supported release" : ", another release");
         if (match) {
-            game = {assets, std::move(xbe)};
+            game = {dir, std::move(xbe)};
             kernel::MountDisc(std::move(disc));
             return true;
         }
         if (compatible && !have_supported) {
-            supported = {assets, std::move(xbe)};
+            supported = {dir, std::move(xbe)};
             supported_disc = std::move(disc);
             have_supported = true;
         } else if (!compatible && other_name.empty()) {
-            other = {assets, std::move(xbe)};
+            other = {dir, std::move(xbe)};
             other_disc = std::move(disc);
             other_name = name;
         }
@@ -185,19 +263,22 @@ bool FindGame(GameFiles& game) {
     };
 
     std::vector<uint8_t> xbe;
-    if (!assets.empty() && ReadHostFile(assets / IMAGE_XBE, xbe) && consider(assets, std::move(xbe), nullptr)) return true;
+    if (!loose.empty() && ReadHostFile(loose / IMAGE_XBE, xbe) && consider(loose, loose, std::move(xbe), nullptr))
+        return true;
     for (const fs::path& iso : isos) {
         auto disc = std::make_unique<kernel::Disc>();
         std::string error;
         if (!disc->Open(iso, error)) {
             LOGW("game: %s: %s", iso.string().c_str(), error.c_str());
+            reason = iso.filename().wstring() + L" cannot be used: " + Wide(error.c_str()) +
+                     L". Pick the game's Xbox disc image (.iso) or the folder its files were extracted to.";
             continue;
         }
         if (!disc->Load(IMAGE_XBE, xbe)) {
             LOGW("game: %s has no %s", iso.string().c_str(), IMAGE_XBE);
             continue;
         }
-        if (consider(iso, std::move(xbe), std::move(disc))) return true;
+        if (consider(iso, given ? iso.parent_path() : loose, std::move(xbe), std::move(disc))) return true;
     }
 
     if (have_supported) {
@@ -207,16 +288,24 @@ bool FindGame(GameFiles& game) {
     }
 
     if (other_name.empty()) {
-        MessageBoxW(nullptr, kGame.missing, kGame.short_title, MB_ICONERROR);
+        TellMissing(given ? reason : std::wstring(kGame.missing));
         return false;
     }
     // check_game_hash = false: the player knows, and a title launch (a process restart) would ask every time
     if (!Get().check_game_hash) {
         LOGW("Game: %s is another release, started without asking (check_game_hash = false)",
              other_name.string().c_str());
+    } else if (SetupStep()) {
+        // no questions in the setup step: the launcher shows this, and the player picks another copy
+        TellMissing(other_name.filename().wstring() + L" is a different release of the game than this build was made "
+                    L"from, and will most likely crash. To use it anyway, set check_game_hash = false in settings.toml.");
+        return false;
     } else {
         int answer = AskUnknownRelease(other_name);
-        if (answer != kStart && answer != kAlways) return false;
+        if (answer != kStart && answer != kAlways) {
+            if (declined) *declined = true;
+            return false;
+        }
         if (answer == kAlways) {
             Get().check_game_hash = false;
             Save();

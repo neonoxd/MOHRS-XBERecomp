@@ -393,17 +393,23 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     // one log a session: a relaunch into another image carries on its predecessor's
     bool relaunched = std::wcsstr(GetCommandLineW(), L"--relaunched") != nullptr;
+    // --prepare: RecompLauncher's setup step builds the game code with no window, then ends (game_code.cpp)
+    bool prepare = app::SetupStep() = app::CommandArgument(GetCommandLineW(), L"--prepare");
     std::string log = app::kGame.log;
     if (app::Instance() > 1) log += "-" + std::to_string(app::Instance());
+    if (prepare) log += "-prepare";  // the game's own log of its last run stays
+    logx::Echo(!prepare);           // the launcher shows the step's output: its own lines only
     logx::Init((app::ExeDir() / "logs").string(), log, relaunched);
     app::Load();
-    if (app::kGame.init) app::kGame.init();
+    if (app::kGame.init && !prepare) app::kGame.init();
     if (relaunched && !logx::kVerbose) LOGR("Relaunched: %s", IMAGE_XBE);
     else app::LogSystem();
 
     app::GameFiles game;
-    if (!app::FindGame(game)) return 1;
-    if (!app::PrepareGameCode(game)) return 1;
+    bool declined = false;
+    if (!app::FindGame(game, &declined)) return declined ? 0 : app::kExitNoGame;
+    if (prepare) return app::PrepareGameCodeStep(game);
+    if (!app::PrepareGameCode(game, &declined)) return declined ? 0 : app::kExitFailed;
 
     bool splash = app::OpenSplash(), handover = app::StartHandover();
 

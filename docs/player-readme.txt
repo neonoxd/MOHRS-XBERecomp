@@ -27,6 +27,12 @@ Installing
 Two Player Campaign (co-op) in the main menu switches to MOHRSCoop.exe and back by itself; keep both executables
 together.
 
+The disc image can also stay where it is: MOHRS.exe --game="D:\Games\Medal of Honor - Rising Sun (USA).iso" starts
+the game from it (a folder of extracted files works too), and assets is then not looked at.
+
+RecompLauncher (https://github.com/elripalda/RecompLauncher) can install this port too: pick your disc image on the
+game's page, and its setup builds the game's code before the first start.
+
 
 Controls
 --------

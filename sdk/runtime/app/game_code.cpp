@@ -81,6 +81,8 @@ std::wstring g_failure;  // the step that failed, written by the build thread be
 HWND g_window = nullptr;
 bool g_start = false;  // the player picked Start once the game was ready
 bool g_delete_compiler = false;  // ticked on the ready page
+// RecompLauncher keeps the release's files whole and would bring the compiler back on the next update anyway
+const bool g_offer_delete = !GetEnvironmentVariableW(L"RECOMPLAUNCHER", nullptr, 0);
 uint64_t g_compiler_bytes = 0;
 constexpr UINT kBuildDone = WM_APP + 1;
 
@@ -169,19 +171,18 @@ bool Current(const Target& target) {
     return std::getline(f, line) && line == target.stamp;
 }
 
-// an image's xbe from the game in assets: the extracted file, else the mounted disc image
+// an image's xbe from the game: the mounted disc image's, else the extracted file (a disc named by --game sits in any
+// folder, whose files are not the game's)
 bool ReadXbe(const GameFiles& game, const char* name, std::vector<uint8_t>& out) {
     if (std::string_view(name) == IMAGE_XBE) {
         out = game.xbe;
         return true;
     }
+    if (const kernel::Disc* disc = kernel::MountedDisc()) return disc->Load(name, out);
     std::ifstream f(game.dir / name, std::ios::binary);
-    if (f) {
-        out.assign(std::istreambuf_iterator<char>(f), {});
-        return true;
-    }
-    const kernel::Disc* disc = kernel::MountedDisc();
-    return disc && disc->Load(name, out);
+    if (!f) return false;
+    out.assign(std::istreambuf_iterator<char>(f), {});
+    return true;
 }
 
 std::vector<Target> StaleTargets(const GameFiles& game, std::vector<Image>& images) {
@@ -532,6 +533,7 @@ void PaintChoices(HDC dc, const Layout& l, int unit) {
     DrawLine(dc, l.start, L"Start (A)", kBackground, DT_CENTER);
     FillBox(dc, l.exit, kBarEmpty);
     DrawLine(dc, l.exit, L"Exit (B)", kText, DT_CENTER);
+    if (!g_offer_delete) return;
     int middle = (l.delete_toggle.top + l.delete_toggle.bottom) / 2;
     RECT box{l.delete_toggle.left, middle - unit / 2, l.delete_toggle.left + unit, middle + unit / 2};
     FillBox(dc, box, kBarEmpty);
@@ -617,7 +619,7 @@ void OnClick(HWND hwnd, LPARAM lp) {
     POINT at{short(LOWORD(lp)), short(HIWORD(lp))};
     if (PtInRect(&l.start, at)) CloseWindowWith(hwnd, true);
     else if (PtInRect(&l.exit, at)) CloseWindowWith(hwnd, false);
-    else if (PtInRect(&l.delete_toggle, at)) g_delete_compiler = !g_delete_compiler;
+    else if (g_offer_delete && PtInRect(&l.delete_toggle, at)) g_delete_compiler = !g_delete_compiler;
 }
 
 // a controller's A starts, B leaves and X ticks the delete box, once ready; on the press, not the hold
@@ -627,7 +629,7 @@ void PollController(HWND hwnd) {
     uint16_t pressed = now & ~held;
     held = now;
     if (g_progress.stage != Stage::Ready) return;
-    if (pressed & XINPUT_GAMEPAD_X) g_delete_compiler = !g_delete_compiler;
+    if (g_offer_delete && (pressed & XINPUT_GAMEPAD_X)) g_delete_compiler = !g_delete_compiler;
     if (pressed & XINPUT_GAMEPAD_A) CloseWindowWith(hwnd, true);
     else if (pressed & XINPUT_GAMEPAD_B) CloseWindowWith(hwnd, false);
 }
@@ -648,7 +650,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             OnClick(hwnd, lp);
             return 0;
         case WM_KEYDOWN:
-            if (ready && wp == VK_SPACE) g_delete_compiler = !g_delete_compiler;
+            if (ready && g_offer_delete && wp == VK_SPACE) g_delete_compiler = !g_delete_compiler;
             if (ready && (wp == VK_RETURN || wp == VK_ESCAPE)) CloseWindowWith(hwnd, wp == VK_RETURN);
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
@@ -718,6 +720,20 @@ std::wstring CompileLogTail() {
     return text;
 }
 
+// the build's progress, 0 to 1 over every stage, for the setup step's progress lines
+float StepFraction() {
+    switch (g_progress.stage.load()) {
+        case Stage::Translating:
+            return 0.02f;
+        case Stage::Compiling:
+            return 0.05f + 0.9f * Fraction();
+        case Stage::Linking:
+            return 0.96f;
+        default:
+            return 1.0f;
+    }
+}
+
 void ShowFailure() {
     std::wstring text = L"Preparing the game failed. " + g_failure;
     if (std::wstring tail = CompileLogTail(); !tail.empty()) text += L"\n\nThe last lines of the log:\n\n" + tail;
@@ -751,20 +767,88 @@ bool BuildWithWindow(std::vector<Target>& targets) {
     return ok && g_start;
 }
 
+// one build at a time: a second copy of the game (or the launcher's setup step) started meanwhile waits for it, then
+// finds the DLL current
+class BuildLock {
+public:
+    BuildLock() {
+        lock_ = CreateMutexW(nullptr, FALSE, (std::wstring(kGame.name) + L"-GameCode").c_str());
+        WaitForSingleObject(lock_, INFINITE);
+    }
+    ~BuildLock() {
+        ReleaseMutex(lock_);
+        CloseHandle(lock_);
+    }
+
+private:
+    HANDLE lock_;
+};
+
 }  // namespace
 
-bool PrepareGameCode(const GameFiles& game) {
-    // one build at a time: a second copy of the game started meanwhile waits for it, then finds the DLL current
-    std::wstring mutex_name = std::wstring(kGame.name) + L"-GameCode";
-    HANDLE lock = CreateMutexW(nullptr, FALSE, mutex_name.c_str());
-    WaitForSingleObject(lock, INFINITE);
+int PrepareGameCodeStep(const GameFiles& game) {
+    BuildLock lock;
     std::vector<Image> images = Images();
     std::vector<Target> stale = StaleTargets(game, images);
+    if (stale.empty()) {
+        SetupPrint(L"progress 1 Already built");
+        return 0;
+    }
     for (const Target& target : stale) LOGR("Game code: building %ls.dll", target.image->exe.c_str());
-    bool built = stale.empty() || BuildWithWindow(stale);
-    ReleaseMutex(lock);
-    CloseHandle(lock);
-    if (!built) return false;
+    if (std::wstring blocker = Blocker(stale); !blocker.empty()) {
+        SetupPrint(blocker);
+        return kExitFailed;
+    }
+    SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);  // no sleep while it works
+    std::atomic<bool> done{false};
+    bool ok = false;
+    std::thread worker([&] {
+        ok = Build(stale);
+        done = true;
+    });
+    // a line when the stage or the whole percent changes; the launcher stops a step that is silent for an hour
+    std::wstring last;
+    while (!done) {
+        wchar_t fraction[16];
+        swprintf(fraction, 16, L"%.2f", StepFraction());
+        std::wstring line = L"progress " + std::wstring(fraction) + L" " + StageText();
+        if (line != last) SetupPrint(line);
+        last = line;
+        Sleep(250);
+    }
+    worker.join();
+    SetThreadExecutionState(ES_CONTINUOUS);
+    if (!ok) {
+        // the compiler's last lines first, the reason last: the launcher shows the last lines printed
+        std::wstring tail = CompileLogTail();
+        for (size_t at = 0; at < tail.size();) {
+            size_t end = tail.find(L'\n', at);
+            if (end == std::wstring::npos) end = tail.size();
+            std::wstring row = tail.substr(at, end - at);
+            if (!row.empty() && row.back() == L'\r') row.pop_back();
+            if (!row.empty()) SetupPrint(row);
+            at = end + 1;
+        }
+        SetupPrint(L"Preparing the game failed. " + g_failure + L" The full details are in logs\\compile.log.");
+        return kExitFailed;
+    }
+    SetupPrint(L"progress 1 The game is ready");
+    return 0;
+}
+
+bool PrepareGameCode(const GameFiles& game, bool* declined) {
+    if (declined) *declined = false;
+    std::vector<Image> images = Images();
+    {
+        BuildLock lock;
+        std::vector<Target> stale = StaleTargets(game, images);
+        for (const Target& target : stale) LOGR("Game code: building %ls.dll", target.image->exe.c_str());
+        if (!stale.empty() && !BuildWithWindow(stale)) {
+            // stopped, or Exit on the ready page: the player's choice, not a failure
+            if (declined) *declined = g_progress.cancel || g_progress.stage == Stage::Ready;
+            return false;
+        }
+    }
     for (const Image& image : images)
         if (image.xbe == IMAGE_XBE && dispatch::Load(CodeDll(image))) return true;
     MessageBoxW(nullptr, L"The game's code could not be loaded, see the log in the logs folder.", kGame.title,

@@ -1,0 +1,217 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Medal of Honor: Rising Sun",
+  "repo": "neonoxd/MOHRS-XBERecomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Medal of Honor: Rising Sun (Xbox)",
+      "help": "Your Xbox disc image (.iso), a full Redump or a game partition (xiso), or the folder its files were extracted to. The USA and Europe releases are recognized.",
+      "role": "game",
+      "formats": [
+        { "type": "file", "extensions": ["iso"] },
+        { "type": "folder" }
+      ],
+      "dumps": [
+        { "name": "USA", "size": 7825162240, "crc32": "1ffe642b" },
+        { "name": "Europe", "size": 7825162240, "crc32": "4d1df479" }
+      ]
+    }
+  ],
+  "prepare": {
+    "program": ["MOHRS.exe"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "Building the game's code from your copy",
+    "done": ["{install}/MOHRS.dll", "{install}/MOHRSCoop.dll"]
+  },
+  "start": {
+    "program": ["MOHRS.exe"],
+    "args": ["--game={input:game}"]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "toml",
+      "file": [{ "path": "{install}/settings.toml" }]
+    }
+  ],
+  "groups": [
+    { "id": "Display" },
+    { "id": "Game" },
+    { "id": "Advanced", "advanced": true }
+  ],
+  "settings": [
+    {
+      "id": "display_mode",
+      "label": "Display mode",
+      "group": "Display",
+      "defaults": { "display_mode": "\"borderless\"" },
+      "choices": [
+        { "label": "Borderless", "set": { "display_mode": "\"borderless\"" } },
+        { "label": "Fullscreen", "set": { "display_mode": "\"fullscreen\"" } },
+        { "label": "Windowed", "set": { "display_mode": "\"windowed\"" } }
+      ]
+    },
+    {
+      "id": "frame_rate",
+      "label": "Frame rate",
+      "help": "Unlocked is experimental: the game updates by elapsed time above 60 FPS.",
+      "group": "Display",
+      "defaults": { "fps60": "true", "unlocked_fps": "false" },
+      "choices": [
+        { "label": "30 FPS (original)", "set": { "fps60": "false", "unlocked_fps": "false" } },
+        { "label": "60 FPS", "set": { "fps60": "true", "unlocked_fps": "false" } },
+        { "label": "Unlocked", "set": { "fps60": "true", "unlocked_fps": "true" } }
+      ]
+    },
+    {
+      "id": "vsync",
+      "label": "VSync",
+      "group": "Display",
+      "defaults": { "vsync": "true" },
+      "choices": [
+        { "label": "On", "set": { "vsync": "true" } },
+        { "label": "Off", "set": { "vsync": "false" } }
+      ]
+    },
+    {
+      "id": "render_scale",
+      "label": "Render scale",
+      "group": "Display",
+      "defaults": { "render_percent": "100" },
+      "choices": [
+        { "label": "50%", "set": { "render_percent": "50" } },
+        { "label": "75%", "set": { "render_percent": "75" } },
+        { "label": "100%", "set": { "render_percent": "100" } },
+        { "label": "150%", "set": { "render_percent": "150" } },
+        { "label": "200%", "set": { "render_percent": "200" } }
+      ]
+    },
+    {
+      "id": "fov",
+      "label": "Field of view",
+      "help": "Horizontal degrees on a 4:3 picture; 70 is the original. Widescreen widens it further.",
+      "group": "Display",
+      "defaults": { "fov": "70" },
+      "slider": { "key": "fov", "min": 45, "max": 140, "step": 1, "format": "%d" }
+    },
+    {
+      "id": "widescreen",
+      "label": "Widescreen",
+      "group": "Display",
+      "defaults": { "widescreen": "true" },
+      "choices": [
+        { "label": "On", "set": { "widescreen": "true" } },
+        { "label": "Off (4:3)", "set": { "widescreen": "false" } }
+      ]
+    },
+    {
+      "id": "anisotropic_filtering",
+      "label": "Texture filtering",
+      "group": "Display",
+      "defaults": { "anisotropic_filtering": "0" },
+      "choices": [
+        { "label": "As the game asks", "set": { "anisotropic_filtering": "0" } },
+        { "label": "4x anisotropic", "set": { "anisotropic_filtering": "4" } },
+        { "label": "8x anisotropic", "set": { "anisotropic_filtering": "8" } },
+        { "label": "16x anisotropic", "set": { "anisotropic_filtering": "16" } }
+      ]
+    },
+    {
+      "id": "audio_output",
+      "label": "Sound format",
+      "group": "Game",
+      "defaults": { "audio_output": "0" },
+      "choices": [
+        { "label": "Auto", "set": { "audio_output": "0" } },
+        { "label": "Stereo", "set": { "audio_output": "1" } },
+        { "label": "5.1", "set": { "audio_output": "2" } },
+        { "label": "Mono", "set": { "audio_output": "3" } }
+      ]
+    },
+    {
+      "id": "skip_intros",
+      "label": "EA logo and opening movie",
+      "group": "Game",
+      "defaults": { "skip_intros": "false" },
+      "choices": [
+        { "label": "Play them", "set": { "skip_intros": "false" } },
+        { "label": "Skip them", "set": { "skip_intros": "true" } }
+      ]
+    },
+    {
+      "id": "skip_cutscenes",
+      "label": "Level intro and outro movies",
+      "group": "Game",
+      "defaults": { "skip_cutscenes": "false" },
+      "choices": [
+        { "label": "Play them", "set": { "skip_cutscenes": "false" } },
+        { "label": "Skip them", "set": { "skip_cutscenes": "true" } }
+      ]
+    },
+    {
+      "id": "keep_bodies",
+      "label": "Keep bodies",
+      "help": "Dead soldiers stay where they fell for the rest of the level.",
+      "group": "Game",
+      "defaults": { "keep_bodies": "false" },
+      "choices": [
+        { "label": "Off", "set": { "keep_bodies": "false" } },
+        { "label": "On", "set": { "keep_bodies": "true" } }
+      ]
+    },
+    {
+      "id": "modern_aiming",
+      "label": "Modern aiming",
+      "help": "Walk and jump while aiming instead of leaning to the side.",
+      "group": "Game",
+      "defaults": { "modern_aiming": "false" },
+      "choices": [
+        { "label": "Off", "set": { "modern_aiming": "false" } },
+        { "label": "On", "set": { "modern_aiming": "true" } }
+      ]
+    },
+    {
+      "id": "ps2_dust",
+      "label": "PS2 Dust",
+      "help": "Make ambience such as fog appear as it does on the PS2.",
+      "group": "Game",
+      "defaults": { "ps2_dust": "true" },
+      "choices": [
+        { "label": "As on the PS2", "set": { "ps2_dust": "true" } },
+        { "label": "As on the Xbox", "set": { "ps2_dust": "false" } }
+      ]
+    },
+    {
+      "id": "renderer",
+      "label": "Renderer",
+      "help": "Direct3D 12 by default, Vulkan on Linux. One that fails to start gives way to the others.",
+      "group": "Advanced",
+      "advanced": true,
+      "choices": [
+        { "label": "Direct3D 12", "set": { "renderer": "\"d3d12\"" } },
+        { "label": "Direct3D 11", "set": { "renderer": "\"d3d11\"" } },
+        { "label": "Vulkan", "set": { "renderer": "\"vulkan\"" } }
+      ]
+    }
+  ],
+  "saves": [
+    "{install}/hdd/E/UDATA/4541003f",
+    "{install}/settings.toml"
+  ],
+  "folders": {
+    "logs": [{ "path": "{install}/logs" }]
+  },
+  "actions": [
+    { "id": "logs", "label": "Open the logs folder", "open": "logs" }
+  ],
+  "exit_codes": {
+    "0": "ok",
+    "1": "The game stopped on an error. The log in the logs folder says why.",
+    "2": "Your copy of the game wasn't found or can't be used. Pick it again on the game's page."
+  },
+  "system": {
+    "windows": { "version": "10" }
+  }
+}

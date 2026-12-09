@@ -25,6 +25,8 @@ Display, frame rate, field of view and mouse settings can also be changed in the
 navigation, settings arrows and wheel control, and clickable pause headings.
 For testing, F5 and F9 [quick save and load](docs/quick-save.md) the whole machine in single player.
 Crash dumps, probe scripts and diagnostic switches are in [debugging](docs/debugging.md).
+Releases ship a `recomplauncher.json`, so [RecompLauncher](https://github.com/elripalda/RecompLauncher) can install,
+set up and start the game; see [RecompLauncher](docs/recomplauncher.md).
 See [docs/PLAN.md](docs/PLAN.md) for the milestones.
 
 ## Repository layout
@@ -67,7 +69,7 @@ XBEs and embeds them as Windows icons. Generated icon files stay in the build fo
 are needed.
 
 ### 4. Release zip
-Run `release.bat` (needs 7-Zip on `PATH`). It brings the release build up to date and writes `MOHRS-XBERecomp.zip`:
+Run `release.bat` (needs 7-Zip on `PATH`). It brings the release build up to date and writes `MOHRS-XBERecomp-Windows-x64.zip`:
 both executables, the boot splash (`src/res/splash.png`, which the build also copies beside the executables), the `compiler` folder that builds the game code on the player's PC from their own disc image on
 the first start, the Visual C++ runtime, `d3dcompiler_47.dll`, licenses and the player's
 [README](docs/player-readme.txt). No game code or game data goes into it. The version is `project(... VERSION)` in

@@ -1,6 +1,6 @@
 // Host test with tiny synthetic XDVDFS images; no game files, game window or message boxes.
 // tools\dev.bat clang++ -std=c++20 -Isdk/runtime -Igenerated/game tests/game_files_test.cpp
-//     sdk/runtime/kernel/disc.cpp sdk/runtime/kernel/crypto.cpp -luser32 -lgdi32 -o re/game_files_test.exe
+//     sdk/runtime/kernel/disc.cpp sdk/runtime/kernel/crypto.cpp -luser32 -lgdi32 -lshell32 -o re/game_files_test.exe
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -18,6 +18,8 @@
 
 namespace {
 std::filesystem::path exe_dir;
+std::wstring command_line = L"test.exe";
+LPWSTR TestCommandLine() { return command_line.data(); }
 int messages = 0, saves = 0, reply = IDCANCEL;
 UINT message_flags = 0;
 int TestMessageBox(HWND, LPCWSTR, LPCWSTR, UINT flags) {
@@ -29,7 +31,9 @@ int TestMessageBox(HWND, LPCWSTR, LPCWSTR, UINT flags) {
 
 // Exercise the production finder while keeping its unknown-release confirmation headless.
 #define MessageBoxW TestMessageBox
+#define GetCommandLineW TestCommandLine
 #include "../sdk/runtime/app/game_files.cpp"
+#undef GetCommandLineW
 #undef MessageBoxW
 
 extern const char kImageSha1[] = "01bada152405b958af7e5fe4c072d1cee851aa3b";  // "baseline"
@@ -97,9 +101,24 @@ void WriteIso(const fs::path& path, std::string_view data) {
     Check(out.good(), "write disc fixture");
 }
 
-void Expect(std::string_view data, const char* disc = nullptr) {
+// the setup step's stdout, a pipe read back after each step
+HANDLE step_out = nullptr;
+std::string StepOutput() {
+    std::string text;
+    DWORD ready = 0;
+    while (PeekNamedPipe(step_out, nullptr, 0, nullptr, &ready, nullptr) && ready) {
+        std::string chunk(ready, '\0');
+        DWORD got = 0;
+        ReadFile(step_out, chunk.data(), ready, &got, nullptr);
+        text.append(chunk.data(), got);
+    }
+    return text;
+}
+
+void Expect(std::string_view data, const char* disc = nullptr, const fs::path& dir = {}) {
     app::GameFiles game;
     Check(app::FindGame(game), "supported fixture accepted");
+    Check(dir.empty() || game.dir == dir, "the game's folder is the named copy's");
     Check(std::string_view(reinterpret_cast<const char*>(game.xbe.data()), game.xbe.size()) == data, "correct XBE selected");
     Check(messages == 0, "supported release never prompts");
     const auto* mounted = kernel::MountedDisc();
@@ -171,5 +190,83 @@ int main() {
     Check(app::FindGame(game) && messages == 0 && kernel::MountedDisc(), "check_game_hash = false starts it unasked");
     app::Get().check_game_hash = true;
     kernel::MountDisc(nullptr);
-    std::puts("game files: supported releases, exact-hash priority, disc pairing and unknown-release checks passed");
+
+    // the command line's arguments
+    std::wstring value;
+    Check(app::CommandArgument(L"x.exe --game=C:\\a\\g.iso", L"--game", &value) && value == L"C:\\a\\g.iso", "--game=path");
+    Check(app::CommandArgument(L"x.exe --game \"C:\\a b\\g.iso\" --prepare", L"--game", &value) &&
+              value == L"C:\\a b\\g.iso", "--game path, quoted");
+    Check(app::CommandArgument(L"x.exe \"--game=C:\\a b\\g.iso\"", L"--game", &value) && value == L"C:\\a b\\g.iso",
+          "--game=path, quoted whole");
+    Check(app::CommandArgument(L"x.exe --game --prepare", L"--game", &value) && value.empty(), "--game with no path");
+    Check(app::CommandArgument(L"x.exe --game=g.iso --prepare", L"--prepare"), "a flag");
+    Check(!app::CommandArgument(L"x.exe --gamer=1 --games", L"--game", &value), "only the whole name");
+    Check(!app::CommandArgument(L"--game=x.iso", L"--game"), "not the program's own name");
+
+    // --game names a disc image anywhere: the one in assets is not looked at
+    assets = Begin("named-iso");
+    WriteIso(assets / "baseline.iso", "baseline");
+    fs::path picked = assets.parent_path() / "picked folder";
+    fs::create_directories(picked);
+    WriteIso(picked / "game.iso", "USA");
+    command_line = L"test.exe \"--game=" + (picked / "game.iso").wstring() + L"\"";
+    Expect("USA", "game.iso", picked);
+
+    // or the folder of extracted files
+    assets = Begin("named-folder");
+    WriteIso(assets / "baseline.iso", "baseline");
+    picked = assets.parent_path() / "extracted";
+    fs::create_directories(picked);
+    WriteFile(picked / IMAGE_XBE, "Europe");
+    command_line = L"test.exe --game \"" + picked.wstring() + L"\"";
+    Expect("Europe", nullptr, picked);
+
+    assets = Begin("named-missing");
+    WriteIso(assets / "baseline.iso", "baseline");
+    command_line = L"test.exe --game=" + (assets / "gone.iso").wstring();
+    bool declined = true;
+    Check(!app::FindGame(game, &declined) && messages == 1 && !declined, "a missing named copy is told, not declined");
+
+    assets = Begin("named-folder-empty");
+    command_line = L"test.exe --game=" + assets.wstring();
+    Check(!app::FindGame(game, &declined) && messages == 1 && !declined, "a named folder without the xbe is told");
+
+    assets = Begin("declined");
+    command_line = L"test.exe";
+    WriteIso(assets / "unknown.iso", "unknown");
+    Check(!app::FindGame(game, &declined) && messages == 1 && declined, "Quit on the unknown release is declined");
+
+    // the setup step: no message boxes, the reason as the launcher's wrong-input line
+    HANDLE write = nullptr;
+    Check(CreatePipe(&step_out, &write, nullptr, 1 << 16) && SetStdHandle(STD_OUTPUT_HANDLE, write), "stdout pipe");
+    app::SetupStep() = true;
+    assets = Begin("step-missing");
+    command_line = L"test.exe --prepare --game=" + (assets / "gone.iso").wstring();
+    Check(!app::FindGame(game, &declined) && messages == 0 && !declined, "setup step: missing copy, no message box");
+    std::string out = StepOutput();
+    Check(out.rfind("wrong-input game ", 0) == 0 && out.ends_with("gone.iso was not found.\n"), "setup step: wrong-input line");
+
+    assets = Begin("step-unknown");
+    WriteIso(assets / "unknown.iso", "unknown");
+    command_line = L"test.exe --prepare --game=" + (assets / "unknown.iso").wstring();
+    Check(!app::FindGame(game, &declined) && messages == 0 && !declined, "setup step: unknown release is not asked");
+    out = StepOutput();
+    Check(out.rfind("wrong-input game unknown.iso is a different release", 0) == 0 && out.find('\n') == out.size() - 1,
+          "setup step: unknown release on one wrong-input line");
+    app::Get().check_game_hash = false;
+    Check(app::FindGame(game) && messages == 0 && StepOutput().empty(), "setup step: check_game_hash = false builds it");
+    app::Get().check_game_hash = true;
+    kernel::MountDisc(nullptr);
+
+    assets = Begin("step-not-a-disc");
+    WriteFile(assets / "notes.iso", "not a disc");
+    command_line = L"test.exe --prepare --game=" + (assets / "notes.iso").wstring();
+    Check(!app::FindGame(game) && messages == 0, "setup step: not a disc image");
+    out = StepOutput();
+    Check(out.rfind("wrong-input game notes.iso cannot be used: no Xbox disc image. Pick", 0) == 0, "setup step: says why");
+    app::SetupStep() = false;
+    command_line = L"test.exe";
+
+    std::puts("game files: supported releases, exact-hash priority, disc pairing, unknown-release, --game and setup step "
+              "checks passed");
 }

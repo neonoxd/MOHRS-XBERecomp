@@ -1,13 +1,14 @@
 @echo off
-rem MOHRS-XBERecomp.zip: both executables, the compiler folder the first start builds the game code with, an empty
-rem assets folder and the player's README. No game code or game data goes in: the player's own disc image is
-rem translated and built on their PC.
+rem MOHRS-XBERecomp-Windows-x64.zip: both executables, the compiler folder the first start builds the game code
+rem with, an empty assets folder and the player's README. No game code or game data goes in: the player's own disc
+rem image is translated and built on their PC.
 setlocal
 cd /d "%~dp0"
 set "OUT=out\build\release"
 set "STAGE=%OUT%\release"
-rem one name for every release, so a releases/latest/download link stays working
-set "ZIP=MOHRS-XBERecomp.zip"
+rem one name for every release, so a releases/latest/download link stays working; RecompLauncher picks the build
+rem for the player's PC by the Windows and x64 in it
+set "ZIP=MOHRS-XBERecomp-Windows-x64.zip"
 set "D3DCOMPILER=%ProgramFiles(x86)%\Windows Kits\10\Redist\D3D\x64\d3dcompiler_47.dll"
 if not exist "%D3DCOMPILER%" (echo d3dcompiler_47.dll not found: install the Windows SDK from the Visual Studio Installer & exit /b 1)
 rem the Visual C++ runtime beside the executables, so a fresh Windows install needs nothing more
@@ -34,6 +35,8 @@ for %%f in (msvcp140 vcruntime140 vcruntime140_1) do copy /y "%VCRUNTIME%\%%f.dl
 copy /y "%D3DCOMPILER%" "%STAGE%\" >nul || exit /b 1
 copy /y "%SDK%\THIRD_PARTY.txt" "%STAGE%\" >nul || exit /b 1
 copy /y LICENSE "%STAGE%\LICENSE.txt" >nul || exit /b 1
+rem RecompLauncher reads it from the top of the zip: the player's copy, the setup step, settings and saves
+copy /y recomplauncher.json "%STAGE%\" >nul || exit /b 1
 copy /y "%SDK%\LICENSE" "%STAGE%\LICENSE-XboxXBE-Recomp.txt" >nul || exit /b 1
 rem the compiler folder without its work folder (the build's game code); xbe_recomp.exe needs its own runtime copy,
 rem Windows only looks beside the exe it starts

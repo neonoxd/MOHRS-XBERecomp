@@ -14,6 +14,8 @@ void Init(const std::string& dir, const std::string& prefix, bool append = false
 void Write(Level lv, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 void Flush();
 const std::string& Path();
+// off: lines go to the log file only, not also to stderr (a setup step whose output a launcher shows)
+void Echo(bool on);
 
 #ifdef NDEBUG
 inline constexpr bool kVerbose = false;

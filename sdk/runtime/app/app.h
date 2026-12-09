@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -76,17 +77,30 @@ bool Widescreen();
 float FrameAspect();
 
 std::filesystem::path ExeDir();
-// the game in assets (game_files.cpp): its folder and this executable's xbe, from the extracted files or a disc
-// image (.iso), which it mounts as D:; false after telling the player what is missing
+// exit codes, also named in recomplauncher.json: 0 a normal quit (also the player's Quit or Exit before the game runs)
+inline constexpr int kExitFailed = 1;  // the game could not start or stopped on an error; the log says why
+inline constexpr int kExitNoGame = 2;  // no usable copy of the game
+// --name on a command line, as --name=value or --name value; value, when given, gets what follows (empty for a flag)
+bool CommandArgument(const wchar_t* line, std::wstring_view name, std::wstring* value = nullptr);
+// RecompLauncher's setup step (--prepare): no window and no questions, what the player must fix goes to stdout as a
+// "wrong-input game <reason>" line and progress as "progress <0-1> <text>" lines (game_files.cpp)
+bool& SetupStep();
+void SetupPrint(std::wstring_view line);  // one UTF-8 line on stdout (the parent console's without a pipe), and the log
+// the game (game_files.cpp): its folder and this executable's xbe, from the extracted files or a disc image (.iso),
+// which it mounts as D:. --game <path> names the disc image or the folder of extracted files; without it they are
+// looked for in assets. False after telling the player what is missing; declined, when given, is set when the player
+// chose not to start an unknown release.
 struct GameFiles {
     std::filesystem::path dir;
     std::vector<uint8_t> xbe;
 };
-bool FindGame(GameFiles& game);
+bool FindGame(GameFiles& game, bool* declined = nullptr);
 std::string Sha1(const std::vector<uint8_t>& data);  // lower case hex
-// the recompiled code, <exe>.dll, built from the game in assets when missing or out of date (game_code.cpp) and
-// loaded; false after telling the player why the game cannot start, or when they chose not to start it yet
-bool PrepareGameCode(const GameFiles& game);
+// the recompiled code, <exe>.dll, built from the game when missing or out of date (game_code.cpp) and loaded; false
+// after telling the player why the game cannot start, or when they chose not to start it yet (declined set)
+bool PrepareGameCode(const GameFiles& game, bool* declined = nullptr);
+// the setup step's build: what is stale, with no window, progress on stdout; the process's exit code
+int PrepareGameCodeStep(const GameFiles& game);
 int Instance();  // --instance N on the command line, 0 without: a second copy on this PC for system link tests
 void* Window();  // HWND
 // boot splash: GameInfo::splash .bmp or .png beside the exe, up before the game window

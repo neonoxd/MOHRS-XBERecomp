@@ -127,7 +127,9 @@ void Save() {
     std::filesystem::path tmp = File();
     tmp += ".tmp";
     std::ofstream f(tmp);
-    f << Table() << "\n";
+    // strings in double quotes, as RecompLauncher writes its settings into the file: a value reads the same both ways
+    constexpr auto flags = toml::toml_formatter::default_flags & ~toml::format_flags::allow_literal_strings;
+    f << toml::toml_formatter(Table(), flags) << "\n";
     f.close();
     if (f) MoveFileExW(tmp.c_str(), File().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }

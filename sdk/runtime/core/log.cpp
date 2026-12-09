@@ -17,6 +17,7 @@ namespace logx {
 static std::mutex g_mutex;
 static FILE* g_file = nullptr;
 static std::string g_path;
+static bool g_echo = true;
 static auto g_start = std::chrono::steady_clock::now();
 
 constexpr int kKeep = 30;
@@ -72,7 +73,12 @@ void Write(Level lv, const char* fmt, ...) {
         std::fwrite(line, 1, size_t(n), g_file);
         if (lv >= Level::Warn) std::fflush(g_file);
     }
-    std::fwrite(line, 1, size_t(n), stderr);
+    if (g_echo) std::fwrite(line, 1, size_t(n), stderr);
+}
+
+void Echo(bool on) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_echo = on;
 }
 
 void Flush() {
