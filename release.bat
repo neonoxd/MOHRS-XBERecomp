@@ -33,6 +33,9 @@ rem the boot splash, copied beside the executables by the build
 if exist "%OUT%\splash.png" copy /y "%OUT%\splash.png" "%STAGE%\" >nul || exit /b 1
 for %%f in (msvcp140 vcruntime140 vcruntime140_1) do copy /y "%VCRUNTIME%\%%f.dll" "%STAGE%\" >nul || exit /b 1
 copy /y "%D3DCOMPILER%" "%STAGE%\" >nul || exit /b 1
+rem DXC, which the Vulkan renderer (the default under Wine and Proton) compiles its shaders with, copied beside the
+rem executables by the build; without it the picture stays black
+for %%f in (dxcompiler dxil) do copy /y "%OUT%\%%f.dll" "%STAGE%\" >nul || (echo %OUT%\%%f.dll is missing & exit /b 1)
 copy /y "%SDK%\THIRD_PARTY.txt" "%STAGE%\" >nul || exit /b 1
 copy /y LICENSE "%STAGE%\LICENSE.txt" >nul || exit /b 1
 rem RecompLauncher reads it from the top of the zip: the player's copy, the setup step, settings and saves
