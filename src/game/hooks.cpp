@@ -592,10 +592,16 @@ X86_FUNC(sub_00095220) {
 X86_EXTERN_FUNC(__imp__sub_00093EE0);
 X86_FUNC(sub_00093EE0) { game::MenuMouseRender(ctx, base, __imp__sub_00093EE0, kMouseMenu); }
 X86_EXTERN_FUNC(__imp__sub_001164E0);
-X86_FUNC(sub_001164E0) { game::MenuMouseObject(ctx, base, __imp__sub_001164E0); }
+X86_FUNC(sub_001164E0) {
+    // the typewriter of the name entry screens squeezed whole in widescreen (src/common/widescreen.h)
+    game::DrawMenuObject(ctx, base, [](X86Context& c, uint8_t* b) { game::MenuMouseObject(c, b, __imp__sub_001164E0); });
+}
 // ShellManager overrides the base FengInterface drawing callback; both shell and pause use this vtable slot.
 X86_EXTERN_FUNC(__imp__sub_00125E10);
-X86_FUNC(sub_00125E10) { game::MenuMouseObject(ctx, base, __imp__sub_00125E10); }
+X86_FUNC(sub_00125E10) {
+    // the typewriter of the name entry screens squeezed whole in widescreen (src/common/widescreen.h)
+    game::DrawMenuObject(ctx, base, [](X86Context& c, uint8_t* b) { game::MenuMouseObject(c, b, __imp__sub_00125E10); });
+}
 X86_EXTERN_FUNC(__imp__sub_00162AE0);
 X86_FUNC(sub_00162AE0) { game::MenuMouseText(ctx, base, __imp__sub_00162AE0, kMouseMenu); }
 X86_EXTERN_FUNC(__imp__sub_000B6B90);

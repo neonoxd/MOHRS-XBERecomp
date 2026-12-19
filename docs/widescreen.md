@@ -26,14 +26,34 @@ setting changes; resizing a window does not change the shape, the picture is fit
 The squeeze leaves a vertex on the frame's left or right edge where it is, so full-width 2D quads (loading screens,
 the cinematic letterbox bars, fades) stay full width.
 
+### Pictures squeezed whole
+
+The name entry screens (`ProfileNameEntry`, `CoopProfileNameEntry`, `MPProfileNameEntry`, `SaveProfileKeyboard`,
+`VirtualKeyboard`, `OnlineVirtualKeyboard`) draw a typewriter, the object `Keyboard_OFF` (texture 1024x512), 640
+units wide and centred: edge to edge on the 640 wide frame, so the side rule would leave it stretched. Each key's
+highlight is its own 64x64 image (`Key_On_A` and so on, the button objects named after the keys) placed over it and
+squeezed like any other menu draw, so they would land off their keys and look too small.
+
+`game::DrawMenuObject` (`src/common/widescreen.cpp`) overrides the FEng object draw callbacks, which get the object
+at `[esp+4]` and issue its sprite's draw before they return (`0xB6B90` ends with `D3DDevice_End`). For an object
+whose name hash (`+0x10`) is `Keyboard_OFF` it sets `gpu::State::tag` to the whole-picture tag for the draw and puts
+the previous tag back after. `ScreenX` sets `screen.w` for a draw with that tag, and the vertex shader squeezes its
+edge vertices too, so the typewriter keeps its shape in the middle 4:3 under its highlights.
+
+| | default.xbe | moh3rdc.xbe |
+|---|---|---|
+| Base FEng render object callback | `0x1164E0` | `0x10EFB0` |
+| ShellManager render override | `0x125E10` | `0x11FE90` |
+| Sprite quad draw (begin, four vertices, `D3DDevice_End`) | `0xB6B90` | `0xAB430` |
+
 The player camera's near plane is pulled in while the view is widened, see [fov.md](fov.md).
 
 ## Renderers
 
 The HUD squeeze is a renderer extension (`Hud`, `src/common/widescreen.cpp`, installed by `StartWidescreen`). It
 uses only the draw hooks of `sdk/runtime/gpu/ext.h` (`Bound` for the frame's size, `BeginDraw`, `Decoded`,
-`Sampled`, `ScreenX`), which the Direct3D 12 and Vulkan renderers call; `ScreenX` fills `DrawConstants::screen`,
-which the vertex shader code shared by both applies. `Hud::Runs` names those two, so `renderer` in `settings.toml`
+`Sampled`, `ScreenX`), which the Direct3D 12 and Vulkan renderers call; `ScreenX` fills `DrawConstants::screen`
+(scale, centre, texture mode, edges too), which the vertex shader code shared by both applies. `Hud::Runs` names those two, so `renderer` in `settings.toml`
 picks either. Direct3D 11 does not call the hooks: with it set, `gpu::Renderer` draws with Direct3D 12 instead.
 The Direct3D 12 only parts of the interface (target keys and formats, `Resolve`, the command list) are in
 `ext_d3d12.h`.

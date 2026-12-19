@@ -57,6 +57,11 @@ inline float HudCenter(float lo, float hi, float w, float widen, bool edge, uint
 // its draws are tagged for the extension, which places them by HUD Position and HUD Offset
 void DrawHud(X86Context& ctx, uint8_t* base, void (*original)(X86Context&, uint8_t*));
 
+// override of the FEng object draw callbacks (default.xbe 0x1164E0 and ShellManager's 0x125E10, moh3rdc.xbe 0x10EFB0
+// and 0x11FE90; thiscall, the object at [esp+4]): a picture drawn edge to edge that other objects line up with (the
+// name entry screens' typewriter) is squeezed whole, its edges too, instead of being left full width
+void DrawMenuObject(X86Context& ctx, uint8_t* base, void (*original)(X86Context&, uint8_t*));
+
 // A movie's scales on a screen_w x screen_h console screen shown widen times wider than 4:3: as large as fits, its
 // shape kept on the stretched frame, so an x scale widen times smaller than the y scale. Widen 1 is the game's fit.
 inline void MovieFit(float screen_w, float screen_h, float movie_w, float movie_h, float widen, float& scale_x,

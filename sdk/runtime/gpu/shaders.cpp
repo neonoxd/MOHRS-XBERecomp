@@ -230,8 +230,9 @@ const char* kVsEpilogue = R"(
     if (surf.w == 0 && abs(p.x - (surf.x - 0.5)) < 1e-3) p.x = surf.x;
     if (surf.w == 0 && abs(p.y - (surf.y - 0.5)) < 1e-3) p.y = surf.y;
     // an extension's squeeze toward the middle; a vertex on a side edge stays, so full width quads stay full width,
-    // and in texture mode its first texture coordinate moves out instead, so a full screen texture keeps its shape
-    bool side = p.x <= 0.5 || p.x >= surf.x - 1.5;
+    // and in texture mode its first texture coordinate moves out instead, so a full screen texture keeps its shape;
+    // screen.w set: the edges are squeezed too, for a full width picture other draws are placed over
+    bool side = screen.w == 0 && (p.x <= 0.5 || p.x >= surf.x - 1.5);
     if (screen.x != 1 && !side) p.x = screen.y + (p.x - screen.y) * screen.x;
     if (screen.x != 1 && side && screen.z != 0) oT0.x = 0.5 + (oT0.x - 0.5) / screen.x;
     q.x = p.x * 2 / surf.x - 1;

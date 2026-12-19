@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "app/app.h"
+#include "common/feng.h"
 #include "common/fov.h"
 #include "common/options.h"
 #include "gpu/ext.h"
@@ -44,6 +45,15 @@ std::mutex g_aspects_lock;
 std::unordered_map<uint32_t, ViewShape> g_aspects;
 constexpr uint32_t kZAlways = 0x207;  // NV2A depth function
 constexpr uint32_t kHudTag = 0x48554431;  // State::tag of the gameplay HUD's draws ("HUD1")
+constexpr uint32_t kWholeTag = 0x57484C31;  // State::tag of a menu picture squeezed edges and all ("WHL1")
+
+// FEng objects (name hash at +0x10) drawn edge to edge that other objects are placed over: the typewriter of the name
+// entry screens, 640 units wide, whose keys' highlights are images of their own. Left on the frame's edges by the side
+// rule it would be stretched while its highlights are squeezed into the middle.
+bool SqueezedWhole(uint32_t name) {
+    static const uint32_t keyboard = feng::Hash("Keyboard_OFF");
+    return name == keyboard;
+}
 
 // the playing movie's frame size (0 none), which its texture has: its draw is placed for the widened frame already
 std::atomic<uint32_t> g_movie{0};
@@ -176,6 +186,7 @@ public:
         screen[0] = 1.0f / widen;
         screen[1] = float(rt->gw) / 2;
         screen[2] = masked_ ? 1.0f : 0.0f;
+        screen[3] = s.tag == kWholeTag ? 1.0f : 0.0f;
         // the gameplay HUD's pieces placed by HUD Position and HUD Offset; the default (centre, 0) is the middle
         if (s.tag != kHudTag) return;
         bool edge = std::atomic_ref<bool>(Opt().hud_edge).load(std::memory_order_relaxed);
@@ -287,6 +298,24 @@ void DrawHud(X86Context& ctx, uint8_t* base, void (*original)(X86Context&, uint8
     tag(kHudTag);
     original(ctx, base);
     tag(0);
+}
+
+void DrawMenuObject(X86Context& ctx, uint8_t* base, void (*original)(X86Context&, uint8_t*)) {
+    uint32_t object = G<uint32_t>(ctx.esp + 4);
+    if (!object || !SqueezedWhole(G<uint32_t>(object + 0x10))) {
+        original(ctx, base);
+        return;
+    }
+    // the title's thread, as DrawHud; the tag before is put back, so a draw inside another tagged one keeps it
+    uint32_t previous;
+    {
+        std::lock_guard<d3d::DeviceLock> lock(d3d::Lock());
+        previous = d3d::State().tag;
+        d3d::State().tag = kWholeTag;
+    }
+    original(ctx, base);
+    std::lock_guard<d3d::DeviceLock> lock(d3d::Lock());
+    d3d::State().tag = previous;
 }
 
 void ResetWidescreenShapes() {
