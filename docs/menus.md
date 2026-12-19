@@ -1,4 +1,4 @@
-# Menus: PC Options, Cheats and mouse control
+# Menus: PC Options, Cheats, button prompts and mouse control
 
 The menus are EA FEng packages (`.fng`) in `data\shell\shell.viv` and `data\pausscrn\pause.viv` / `mppause.viv`,
 each screen paired with a C++ handler that the shell's factory picks by package name. Nothing on disc changes and no
@@ -559,6 +559,123 @@ and nothing reads the value.
 | Its vtable | `0x1ED484` | `0x1E6354` |
 | Sound Format getter / setter (profile `+0x20`, unused by the audio) | `0x9DA90` / `0x9DAD0` | `0x90410` / `0x90450` |
 
+## Button prompts
+
+While the keyboard or mouse was used last, the menus' button prompts are keycaps and the hint text shows the keys
+bound as keycaps; a controller press brings back the console's buttons and words (`input::KeyboardActive()`,
+docs/input.md). `MOHRS_PROMPTS=keys` or `=pad` shows one always. PC Options' key rows always show keycaps. Code:
+`src/common/button_prompts.{h,cpp}`, `src/common/key_caps.{h,cpp}` (the keycaps), `src/common/font_caps.{h,cpp}`
+(keycaps in the fonts), `src/common/prompt_text.{h,cpp}` (the text).
+
+| What | default.xbe | moh3rdc.xbe |
+|---|---|---|
+| Archive file lookup (cdecl: archive, path, flags; the file's data), finds a file by its name alone | `0x1132E0` | `0x10BDA0` |
+| FEng update (thiscall engine), where the prompts follow the device | `0x95220` | `0x87B80` |
+| Hint and popup string by index (thiscall: table, index; ret 4) | `0x11E7D0` | `0x118C80` |
+| Screens' set text helper (stdcall: package, object name, text) | `0x138A40` | `0x131D10` |
+| Wide string assign (thiscall: string, Latin-1 text; each byte zero-extended) | `0x9C270` | `0x8EBF0` |
+| Font draw, byte string (font, x, y, text, ...); a byte is its code, unsigned | `0x161C90` | `0x15B060` |
+| Font draw, wide string | `0x162010` | `0x15B3E0` |
+| Glyph search (code, table, count, entry size), the draw's fallback after the direct index | `0x162BA0` | `0x15BF70` |
+| Font init (cdecl: font; through the font driver's table `0x20ABD4`): its texture from `+0x1C` once (`+0x74` the record it used), the texture coordinate scale `+0x7C`/`+0x78` (1/width and 1/height when swizzled, else 1) | `0x181DE0` | `0x17B1B0` |
+| Font draw begin: reads `+0x30`/`+0x34` offsets, `+0x78`/`+0x7C` scale, `+0x38`/`+0x3C` size each draw | `0x181510` | |
+
+### Menu buttons
+
+The menus draw `controller_buttons\X_button`, `Tri_button`, `DPad_blank`, `Squ_button` and `Cir_button` (`.xsh`,
+SHPX): A, B, the dpad, X and Y. Each is one 8-bit paletted image (record `0x7B`, swizzled, 64x64, the dpad 32x32,
+`Squ_button` 128x128) and its palette (record `0x2A`, BGRA). The image loaders make the texture and the palette
+point straight into the file's bytes as the archive lookup returned them.
+
+The lookup hook gives the game a guest copy of each instead (`GuestBlock`, kept across quick loads), its palette
+grown to 256 entries. The copy is in contiguous memory, as the archive's files are: D3D's resource register
+(default.xbe `0x1C1BB0`) keeps the data as the pointer masked with `0x0FFFFFFF`, a physical address the renderer
+reads at `0x80000000` up, so a copy in system memory (`0xB0000000` up) would texture from other memory. Each FEng update writes into the copy either the file's own pixels and palette or a keycap of
+the same size, and the renderer, which hashes small textures and palettes each frame, uploads the change. A keycap
+is drawn with GDI at four times its size and filtered down, then stored as 16 alpha levels by 16 shades:
+
+| Button | Keycap |
+|---|---|
+| A | Enter (the return arrow) |
+| B | Backspace; the pause key's name where it backs out (front end and save screens) |
+| Dpad | the four arrows |
+| X, Y | the key that presses the button in menus, else the console's art |
+
+The controller layout screens (`ControllerPreset1-4.fng`, `CustomController.fng`, `CustomController2.fng`) draw the
+same files as labels on the pad. Their image paths are renamed in the package, `\controller_buttons\` to
+`\pad_layout_buttons\` (the same length): the image caches key on the whole path and the archive on the name, so
+those screens get the archive's own files and keep the console's art. The shell's button bar under them draws the
+copies, so while one of those packages, `ControllerBackground.fng` (their parent), `MPControllerLayout.fng` or
+`MPCustomControllerOverlay.fng` is in the engine's package list the copies show the console's art too. That includes
+the pause screen's Preferences page, which shows `ControllerBackground.fng` and the current preset beside its
+buttons. The text (hints, the pause line) follows the device alone.
+
+The dpad's image is 32x32 texels drawn over 32x32 units, the buttons' 64x64 over 24x24 (`Pause.fng`'s image
+objects). Its copy is 128x128, the console's art filtered up as the GPU filters it (the in-between colours in palette
+entries the art does not use), and its keycap is drawn three quarters as wide, centred, so it shows as large as the
+buttons' and as fine.
+
+### Hint text
+
+The hints and popups come from the string table of `prompts.str`/`prompts.off` (Global.viv, one pair per language).
+Their callers copy the string or keep its pointer while it is shown. For a keyboard player the getter's string has
+its control words replaced and the result is kept in a guest block of its own, made once per text: "Press ACTION to
+Open Door" becomes "Press [E] to Open Door", "Press the `ACTION' button" becomes "Press the [E] key", [E] being the
+key's keycap in the fonts (below), or its name when the fonts have none. The words are
+listed per language (English, French, German, Spanish, Italian, Dutch, Danish, Swedish; key names stay English);
+format strings and a control's name alone (the controller layout's labels) stay as they are, as does a control with
+no key bound.
+
+The pause screen's "Press START to resume mission" is a string object of `Pause.fng` and `MPPause.fng` (`Press START
+Text`, `Press START Text Minus Button Word`, labels in `pause.loc`). A string object keeps its text at `+0x60`, a
+wide buffer and its capacity (the allocation holds one more character), and flag `0x400000` at `+0x1C` has it laid
+out again. Each FEng update the packages from engine `+0xE4` are walked, and the line is rewritten in place when it
+fits, the game's own text written back for a controller.
+
+### Keys in text
+
+A font (`.xfn`, "FntX") is used straight from the file's bytes, as the archive lookup returns it; its draw writes
+runtime fields into the header (`+0x30` up) and the texture header into the texture's `i` record. Every font the
+lookup gives (shell.viv's `FEFont12-26`, `Arial14/16`; pause.viv's `PauseScreenFont`; each level's `objFont`,
+`subtitleFont`, `comicFont`, `debugFont`) is handed over as a copy in contiguous memory with 32 glyphs of our own at
+codes `0x80` to `0x9F`, codes the game's text never uses (the fonts have no glyphs or empty boxes there).
+
+| Offset | Font header |
+|---|---|
+| `+0x04` | a size; in a paletted font it ends before the palette, so a font's length is found by its records (to the end of the `i` record, `+0x10` and its u16 at `+4`) |
+| `+0x0A` | glyph count (u16) |
+| `+0x0C` | flags; `0x40000` 16-byte glyphs (no game font has it) |
+| `+0x14` | glyph table, sorted by code |
+| `+0x18` | kerning pairs |
+| `+0x1C` | texture record (SHPX record: type, next offset in the top 24 bits, width `+4`, height `+6`, flags `+0xC`, data `+0x10`) |
+
+A glyph is 12 bytes: code (u16), width, height, texture x (u16), y (u16), advance, x and y offset (signed bytes),
+kerning pair count. The draw finds a glyph at index code − `0x20` when its code matches, else by the search above.
+
+The copy is the file, then the glyph table with the 32 codes merged in (`+0x0A`, `+0x14`), then the texture record
+with rows added below the font's glyphs for 32 cells (the height to the next power of two for a swizzled texture),
+its data on 128 bytes, then the records after it (palette, `i`), `+0x1C` set to match (`+0x04` kept). A cell is as high
+as the capital E with a fifth of that above and below, and at most three heights wide. `comicFont` and the
+`FEFont`s are paletted (`0x7B`): 15 palette entries no texel uses become white at 15 alpha levels. The others are
+8-bit alpha (`0x64`).
+
+A glyph is drawn as a quad from its offset + 0.5 to offset + width + 1.5, reading the texture from u − 0.5 to
+u + width + 0.5, times the font's texture coordinate scale. The copy's texture has twice the texels each way (unless
+its cells are 36 rows high already, `FEFont26`): the font's own texels filtered up as the GPU filters them (a paletted
+font's in-between colours in entries it does not use) and the keycaps drawn at that size, while the glyph table keeps
+the font's units. After the init sets the scale from the texture's size, the hook on it (and each FEng update, for a
+font whose `+0x74` is its texture record) sets it to twice that, so every glyph reads the same texels as before.
+
+A key shown in text takes a free code, or the one shown longest ago; its keycap (a white key with its name knocked
+out, a mouse with its button filled) is drawn into every font copy at that font's cell height, and the texture is
+marked changed through a texture header of our own at the copy's end (`gpu::MarkDirty`), as the renderer only samples
+a large texture's bytes. The hint text, the pause line and PC Options' key rows (several keys a space apart) use the
+codes; the set text helper and the draw pass the bytes through unchanged.
+
+A new load of an archive (a level, the pause screen) hands the game the file as it is on disc. Eight bytes at `+0x60`
+of the archive's file, zero in the fonts and the prompt images, name the copy given for that load ("KCap" and the
+copy's address); a lookup that finds them gives the copy as it is, otherwise the copy starts again from the file and
+its keycaps are drawn again. The prompt images' copies work the same way.
 ## Mouse in menus
 
 - Hover focuses an entry, left click selects it, the wheel moves through entries. A stationary pointer leaves
@@ -694,6 +811,24 @@ reused package allocations and direct forward/reverse tab requests during openin
 pages' destinations and cleanup commands, settings rows, arrows, the wheel, mission-map selection, and that the
 guest's CPU/FP context survives helper calls. `tests/software_cursor_test.cpp` checks the embedded cursor's pixels,
 atlas UVs and coexistence with the FPS font.
+
+Button prompt host tests (no game files needed; the second takes a language's `prompts.str` and `prompts.off` to
+print every string it changes):
+
+```powershell
+cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc tests/key_caps_test.cpp src/common/key_caps.cpp -lgdi32 -luser32 -o re/key_caps_test.exe"
+& re/key_caps_test.exe [sheet.bmp]
+cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc tests/prompt_text_test.cpp src/common/prompt_text.cpp -o re/prompt_text_test.exe"
+& re/prompt_text_test.exe [prompts.str prompts.off]
+```
+
+`tests/font_caps_test.cpp` checks the copies of a font it makes up; given the game's `.xfn` files (`tools/viv.py` with
+`.xfn` on shell.viv, pause.viv and a level's `level.viv`) it checks each and draws a line of text in it:
+
+```powershell
+cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc tests/font_caps_test.cpp src/common/font_caps.cpp src/common/key_caps.cpp -lgdi32 -luser32 -o re/font_caps_test.exe"
+& re/font_caps_test.exe [font.xfn ...] [--sheet sheet.bmp]
+```
 
 Game probes: see [debugging.md](debugging.md) (`tools/menu_probe.ps1`, `MOHRS_MENU_MOUSE_PROBE`). The isolated
 profile flow stops at name entry, so the full main-menu path needs a manual check.

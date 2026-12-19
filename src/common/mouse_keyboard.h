@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "core/input.h"
 
@@ -55,9 +56,19 @@ void LoadBindings();  // after the settings load
 enum class Hotkey { QuickSave, QuickLoad };
 bool HotkeyHeld(Hotkey key);
 
+// What the button prompts name for a keyboard player (src/common/button_prompts.h), any thread. A key as the keyboard
+// layout in use prints it ("E", "Esc", "Space", "Left Mouse"), the settings file's name when it prints none.
+std::string KeyLabel(int vk);
+std::string PromptKey(const char* id);  // the first key bound to an action, labelled; "" for none
+// the first keyboard key that presses a pad analog button (0 A ... 7 RT) in the menus through its binding and the
+// keyboard's controller layout; "" for none (mouse buttons do nothing in the menus)
+std::string MenuButtonKey(int analog);
+bool PauseKeyBacks();  // in a menu now the pause key presses B: the front end, the in-game save screens
+
 // PC Options' key rows (src/common/options_menu.h), on the guest thread. The keys bound to an action as the settings
 // file names them, ", " between, "None" for none.
 std::string BoundKeys(const char* id);
+std::vector<std::string> BoundKeyLabels(const char* id);  // those keys as KeyLabel names them
 // the action bound to that key alone (a name from the settings file's list); other actions lose it, but for the
 // wheel shared by the weapon steps and the sniper zoom. The bindings apply at once.
 void BindKey(const char* id, const std::string& key);

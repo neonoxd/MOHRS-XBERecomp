@@ -12,6 +12,7 @@
 #include "common/mission_timer.h"
 #include "common/modern_aim.h"
 #include "common/options_menu.h"
+#include "common/button_prompts.h"
 #include "common/pad_map.h"
 #include "common/pool_lock.h"
 #include "common/script_guard.h"
@@ -431,6 +432,12 @@ X86_FUNC(sub_000DAE10) {
 // RunScript 0x131600 (0x138330), the menu sound 0x11DC90 (0x123C10), a button enabled 0x131E00 (0x138B30) and
 // disabled 0x131E20 (0x138B50)
 constexpr game::MenuCalls kMenuCalls = {0x131D10, 0x131600, 0x11DC90, 0x131E00, 0x131E20};
+// the hint and popup text table's string by index (0x11E7D0): the keyboard's keys in place of the controls
+X86_EXTERN_FUNC(__imp__sub_00118C80);
+X86_FUNC(sub_00118C80) { game::PromptString(ctx, base, __imp__sub_00118C80); }
+// a font's texture made from its record (0x181DE0): a keycap font's texture coordinates
+X86_EXTERN_FUNC(__imp__sub_0017B1B0);
+X86_FUNC(sub_0017B1B0) { game::PromptFontInit(ctx, base, __imp__sub_0017B1B0); }
 // the open archive's file lookup (0x1132E0)
 X86_EXTERN_FUNC(__imp__sub_0010BDA0);
 X86_FUNC(sub_0010BDA0) { game::MenuFile(ctx, base, __imp__sub_0010BDA0); }
@@ -462,6 +469,7 @@ constexpr game::MenuMouseCalls kMouseMenu = {
     0x1F54E0, 0x1F54E4, 0x23E66C, 0x23E670, 0x23E62C, 0x23E628, 0x266618};
 X86_EXTERN_FUNC(__imp__sub_00087B80);
 X86_FUNC(sub_00087B80) {
+    game::PromptFrame(ctx.ecx);  // the button prompts follow the device used last (src/common/button_prompts.h)
     game::MenuKeys(ctx, kMenuCalls);
     game::MenuMouseUpdate(ctx, base, __imp__sub_00087B80, kMouseMenu);
 }

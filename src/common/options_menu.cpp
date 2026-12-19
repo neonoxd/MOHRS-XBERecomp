@@ -20,6 +20,7 @@
 
 #include "app/app.h"
 #include "audio/audio.h"
+#include "common/button_prompts.h"
 #include "common/cheats.h"
 #include "common/custom_movement.h"
 #include "common/feng.h"
@@ -440,6 +441,10 @@ void PcValues(X86Context& ctx, uint32_t package, const MenuCalls& calls) {
         const Item* item = ItemAt(r);
         if (!item) continue;
         std::string value = item->key ? input::BoundKeys(item->key) : item->show();
+        if (item->key) {
+            std::string caps = game::KeyCaps(input::BoundKeyLabels(item->key));
+            if (!caps.empty()) value = caps;
+        }
         uint32_t object = Text(item->key ? menu::KeyObject(r, "value") : menu::RowObject(r, "value"));
         kernel::CallGuest(ctx, calls.set_text, {package, object, Scratch(value)});
     }
@@ -760,6 +765,8 @@ void AudioMenuEvent(X86Context& ctx, uint8_t* base, GuestFunction original, cons
 void MenuFile(X86Context& ctx, uint8_t* base, GuestFunction original) {
     uint32_t esp = ctx.esp;
     uint32_t path = R32(esp + 8);
+    // the button prompts' images and the controller layout screens (src/common/button_prompts.h)
+    if (PromptFile(ctx, base, original, kernel::ReadCString(path, 260))) return;
     std::string file = FileName(kernel::ReadCString(path, 260));
     Made* made = nullptr;
     bool pause = InPauseFolder(kernel::ReadCString(path, 260));

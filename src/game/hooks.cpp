@@ -11,6 +11,7 @@
 #include "common/level_weapons.h"
 #include "common/loop_seam.h"
 #include "common/options_menu.h"
+#include "common/button_prompts.h"
 #include "common/pad_map.h"
 #include "common/pool_lock.h"
 #include "common/quick_save.h"
@@ -547,6 +548,12 @@ X86_FUNC(sub_000D6670) {
 // 0x123C10, a button enabled 0x138B30 and disabled 0x138B50
 constexpr game::MenuCalls kMenuCalls = {0x138A40, 0x138330, 0x123C10, 0x138B30, 0x138B50};
 // the open archive's file lookup, which the shell's package loader (0x122BC0) asks for each .fng
+// the hint and popup text table's string by index: the keyboard's keys in place of the controls
+X86_EXTERN_FUNC(__imp__sub_0011E7D0);
+X86_FUNC(sub_0011E7D0) { game::PromptString(ctx, base, __imp__sub_0011E7D0); }
+// a font's texture made from its record (cdecl: font; the driver table's init): a keycap font's texture coordinates
+X86_EXTERN_FUNC(__imp__sub_00181DE0);
+X86_FUNC(sub_00181DE0) { game::PromptFontInit(ctx, base, __imp__sub_00181DE0); }
 X86_EXTERN_FUNC(__imp__sub_001132E0);
 X86_FUNC(sub_001132E0) { game::MenuFile(ctx, base, __imp__sub_001132E0); }
 // the screen handler factory, by package name
@@ -578,6 +585,7 @@ constexpr game::MenuMouseCalls kMouseMenu = {
     0x1FC680, 0x1FC684, 0x246450, 0x246454, 0x246424, 0x246420, 0x271188};
 X86_EXTERN_FUNC(__imp__sub_00095220);
 X86_FUNC(sub_00095220) {
+    game::PromptFrame(ctx.ecx);  // the button prompts follow the device used last (src/common/button_prompts.h)
     game::MenuKeys(ctx, kMenuCalls);
     game::MenuMouseUpdate(ctx, base, __imp__sub_00095220, kMouseMenu);
 }

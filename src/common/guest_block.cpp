@@ -24,10 +24,14 @@ const uint8_t* Cookie() {
     return cookie.data();
 }
 
-// the allocation: the bytes rounded as the system allocator rounds them, then the cookie
-uint32_t Total(uint32_t size) { return ((size + 15) & ~15u) + kCookieSize; }
-
 }  // namespace
+
+// the allocation as its allocator rounds it, the cookie at its end: the system allocator rounds the bytes to 16, the
+// contiguous one the bytes and the cookie to pages
+uint32_t GuestBlock::Total(uint32_t size) const {
+    if (memory_ == Memory::Contiguous) return (size + kCookieSize + 0xFFF) & ~0xFFFu;
+    return ((size + 15) & ~15u) + kCookieSize;
+}
 
 bool GuestBlock::Ours(uint32_t size) const {
     if (!va_ || size != size_) return false;
@@ -40,7 +44,7 @@ uint32_t GuestBlock::Get(uint32_t size, bool* fresh) {
     if (fresh) *fresh = false;
     if (Ours(size)) return va_;
     uint32_t total = Total(size);
-    va_ = mem::AllocSystem(total);
+    va_ = memory_ == Memory::Contiguous ? mem::AllocContiguous(total, 0, 0xFFFFFFFF, 0x1000) : mem::AllocSystem(total);
     size_ = va_ ? size : 0;
     if (!va_) return 0;
     std::memcpy(kernel::HostPtr(va_ + total - kCookieSize), Cookie(), kCookieSize);

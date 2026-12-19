@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -642,11 +643,70 @@ void PollCapture(const Pad& pad) {
 
 }  // namespace
 
+std::string KeyLabel(int vk) {
+    // a key that moves with the layout: what that layout prints there, when it is plain ASCII
+    if (ScanOf(vk)) {
+        UINT ch = MapVirtualKeyExW(UINT(LiveVk(vk)), MAPVK_VK_TO_CHAR, Layout()) & 0x7FFF;
+        if (ch > 0x20 && ch < 0x7F) return std::string(1, char(std::toupper(int(ch))));
+    }
+    static constexpr Name kShown[] = {
+        {VK_ESCAPE, "Esc"},         {VK_LBUTTON, "Left Mouse"}, {VK_RBUTTON, "Right Mouse"},
+        {VK_MBUTTON, "Middle Mouse"}, {VK_XBUTTON1, "Mouse 4"},  {VK_XBUTTON2, "Mouse 5"},
+        {VK_CAPITAL, "Caps Lock"},  {VK_PRIOR, "Page Up"},     {VK_NEXT, "Page Down"},
+    };
+    for (const Name& n : kShown)
+        if (n.vk == vk) return n.name;
+    const char* name = NameOf(vk);
+    return name ? name : "";
+}
+
+std::string PromptKey(const char* id) {
+    size_t i = ActionIndex(id);
+    if (i == kCount) return "";
+    std::lock_guard lock(g_bind_lock);
+    return g_binds[i].empty() ? "" : KeyLabel(g_binds[i].front());
+}
+
+std::string MenuButtonKey(int analog) {
+    if (analog < 0 || analog >= kFirstButtonBit) return "";
+    padmap::PortMap map = padmap::Get(0);
+    if (!map.known) map = padmap::DefaultMap();
+    Binds binds;
+    {
+        std::lock_guard lock(g_bind_lock);
+        binds = g_binds;
+    }
+    constexpr int mouse[] = {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2};
+    for (size_t i = 0; i < kCount; i++) {
+        // as PressActions presses them in a menu: the game actions by the layout, the analog buttons as they are
+        int b = kActions[i].button;
+        Pad p{};
+        if (b == kGame) PressGame(p, map, kActions[i].game);
+        else if (b >= 0 && b < kFirstButtonBit) p.analog[b] = 0xFF;
+        else continue;
+        if (p.analog[analog] <= 0x7F) continue;
+        for (int vk : binds[i])
+            if (!Wheel(vk) && std::find(std::begin(mouse), std::end(mouse), vk) == std::end(mouse)) return KeyLabel(vk);
+    }
+    return "";
+}
+
+bool PauseKeyBacks() { return (g_front_end && !Playing()) || g_save_menu; }
+
 std::string BoundKeys(const char* id) {
     size_t i = ActionIndex(id);
     if (i == kCount) return "";
     std::string text = Join(KeysOf(i), ", ");
     return text.empty() ? "None" : text;
+}
+
+std::vector<std::string> BoundKeyLabels(const char* id) {
+    std::vector<std::string> out;
+    size_t i = ActionIndex(id);
+    if (i == kCount) return out;
+    for (int vk : KeysOf(i))
+        if (NameOf(vk)) out.push_back(KeyLabel(vk));
+    return out;
 }
 
 void BindKey(const char* id, const std::string& key) {
