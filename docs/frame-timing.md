@@ -170,10 +170,17 @@ blend: the graph ends a channel when its elapsed time is within 0.001 s of its d
 at time 0 in the following frame, in the memory of a finished channel. Faster than 30 FPS that is the last key followed
 by the new clip's key 0; at 30 FPS the new clip's first frame is a key gap in, key 1.
 
+A graph runs one or more layers (the map at graph `+0x1C`, walked by `0x69BD0`): each has a joint mask (node `+0x10`,
+null for all joints, made current through `0x6EFA0` and read by the channel update through graph vtable `+0x24`,
+`0x69800`, which gives null for the full mask), a state (node `+0x14`, update `0x74820`) that picks its next channel
+when the current one is finished, an active flag `+0x1C` and a blend weight `+0x20`. Every layer samples into the same
+pose. The T-11's holder has two: all joints, and one over the 7 joints of its hopper.
+
 `LoopSeam`, right after the sample call, finds the graph on the update's stack (`0x69770` reads its top) and works for
-a player's holder. It keeps the pose of the graph's last channel to run out. On a wrap it samples the clip at its length;
-on a channel's first update (its time was 0 and its elapsed time is this update's) within 0.1 s of another running
-out it takes that kept pose. Either way it samples the clip
+a player's holder. It keeps the pose of each layer's (graph and mask in EDI) last channel to run out. On a wrap it
+samples the clip at its length; on a channel's first update (its time was 0 and its elapsed time is this update's)
+within 0.1 s of the same layer's last channel running out it takes that kept pose. A layer never takes another layer's
+pose: the full layer's pose of the hopper joints is not where the hopper layer left them. Either way it samples the clip
 at 1/30 s and then at the frame's time again, so the pose and the decoders are as the game left them. Until the time
 passes 1/30 s it sets every masked joint but the root (joint 0, taken by the root motion next) to that end pose
 interpolated towards key 1 by the time in key gaps. That is what the console shows at its frames, and a clip that

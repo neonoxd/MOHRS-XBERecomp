@@ -35,14 +35,17 @@ struct Channel {
     float last = 0;       // the clip time of the last update in the window
     std::vector<float> end, first;
 };
-// the last channel of a graph that ran out, and its pose then: the clip's last key (the time held at its length)
+// the last channel of a graph's layer that ran out, and its pose then: the clip's last key (the time held at its
+// length)
 struct Finish {
     uint32_t clip = 0, channel = 0;
     double at = -1;
     std::vector<float> pose;
 };
 std::unordered_map<uint32_t, Channel> g_channels;
-std::unordered_map<uint32_t, Finish> g_finishes;  // by graph
+// by layer: a graph runs each of its layers' channels into the same pose, each layer over its own joint mask (the
+// graph update 0x69BD0 walks them), and picks each layer's next channel on its own
+std::unordered_map<uint64_t, Finish> g_finishes;
 uint32_t g_traced = 0;
 
 // a player's holder (the first-person weapon) or the player's own body, or null
@@ -124,8 +127,8 @@ void LoopSeam(X86Context& ctx, const LoopSeamLayout& l) {
             uint32_t top = depth <= kMaxDepth ? R32(l.graph_stack + depth * 4) : 0;
             const char* who = depth == 0 ? "none" : Pointer(top) && Owner(top, l) ? Owner(top, l) : "other";
             float length = G<float>(channel + kLength);
-            LOGR("seam frame %.4f depth %u graph %08X %s channel %08X clip %08X keys %d before %.4f time %.4f "
-                 "elapsed %.4f duration %.4f", at, depth, top, who, channel, R32(channel + kClip),
+            LOGR("seam frame %.4f depth %u graph %08X %s mask %08X channel %08X clip %08X keys %d before %.4f "
+                 "time %.4f elapsed %.4f duration %.4f", at, depth, top, who, mask, channel, R32(channel + kClip),
                  int(std::lround(length / kKeySeconds)) + 1, G<float>(channel + kTime), G<float>(ctx.esp + 0x10),
                  G<float>(channel + kElapsed), G<float>(channel + kDuration));
         }
@@ -154,10 +157,10 @@ void LoopSeam(X86Context& ctx, const LoopSeamLayout& l) {
     Channel& c = g_channels[channel];
     if (fresh) c = {};
     c.seen = now;
-    Finish& f = g_finishes[graph];
+    Finish& f = g_finishes[uint64_t(graph) << 32 | mask];
 
-    // a wrap of a looping clip starts again from its own last key; a new channel the graph starts as soon as another
-    // ran out (the next clip of a chain, or the same clip again) from the pose the finished one ended on
+    // a wrap of a looping clip starts again from its own last key; a new channel a layer starts as soon as its last
+    // one ran out (the next clip of a chain, or the same clip again) from the pose the finished one ended on
     const char* kind = nullptr;
     if (!fresh && t < before - 1e-6f && !finished) {
         kind = "wrap";
@@ -165,8 +168,8 @@ void LoopSeam(X86Context& ctx, const LoopSeamLayout& l) {
         kind = f.clip == clip ? "restart" : "next clip";
     } else if (trace && fresh && g_traced < (trace == 2 ? 3000u : 400u)) {
         g_traced++;
-        LOGR("loop seam: %s graph %08X: new channel, clip %08X, %d keys, from %.4f s, duration %.3f s; last finish "
-             "in this graph: clip %08X %.3f s ago", owner, graph, clip, int(std::lround(length / kKeySeconds)) + 1,
+        LOGR("loop seam: %s graph %08X mask %08X: new channel, clip %08X, %d keys, from %.4f s, duration %.3f s; last "
+             "finish in this layer: clip %08X %.3f s ago", owner, graph, mask, clip, int(std::lround(length / kKeySeconds)) + 1,
              before, duration, f.clip, f.at < 0 ? -1.0 : now - f.at);
     }
     if (finished) {
@@ -217,8 +220,8 @@ void LoopSeam(X86Context& ctx, const LoopSeamLayout& l) {
                     if (a > seam) seam = a, at = j;
                     step = std::max(step, JointAngle(&key0[j * kPoseFloats], &c.first[j * kPoseFloats]));
                 }
-                LOGR("loop seam: %s graph %08X: %s, clip %08X (from %08X), %d keys, time %.4f s (%s), end pose to "
-                     "key 0 %.2f deg (joint %u), key 0 to 1 %.2f deg", owner, graph, kind, clip, wrap ? clip : f.clip,
+                LOGR("loop seam: %s graph %08X mask %08X: %s, clip %08X (from %08X), %d keys, time %.4f s (%s), end "
+                     "pose to key 0 %.2f deg (joint %u), key 0 to 1 %.2f deg", owner, graph, mask, kind, clip, wrap ? clip : f.clip,
                      int(std::lround(length / kKeySeconds)) + 1, t,
                      !smooth ? "left as is" : w >= 0 ? "smoothed" : "past the first gap", seam, at, step);
             }

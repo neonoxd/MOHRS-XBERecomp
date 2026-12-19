@@ -9,8 +9,10 @@
 // to key 1, which is what the console shows at its frames and changes nothing for a clip whose last key is key 0.
 // Most first-person clips do not loop in place: a channel plays its clip a random number of times (often once) and
 // the graph starts the next channel as soon as it runs out, the next clip of a chain or the same one again. At 30 FPS
-// the finished clip's last key is followed by the new clip's key 1 the same way, so a new channel the graph starts
-// within 0.1 s of another finishing runs its first gap from the pose the finished channel ended on to its key 1.
+// the finished clip's last key is followed by the new clip's key 1 the same way, so a new channel a layer starts
+// within 0.1 s of its last one finishing runs its first gap from the pose the finished channel ended on to its key 1.
+// A graph has one or more layers (0x69BD0), each with its own joint mask and its own channels, all sampled into one
+// pose: a weapon with moving parts (the T-11's hopper) has a second layer over those joints.
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
