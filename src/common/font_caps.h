@@ -11,15 +11,19 @@
 // runtime header. The font's draw reads it all from the file as loaded, with the text's colour applied.
 //
 // The copy keeps the file as it is and adds after it a glyph table with 32 more codes (the codes the font had there,
-// empty boxes in some, are replaced) and the texture again, taller by a band of cells, one per code, followed by the
-// records that came after it; +0x14, +0xA and +0x1C point there. The texture has twice the texels each way (the
-// font's own filtered up, keycaps drawn at that size) unless its keycaps are 36 rows high already; the glyph table
-// stays in the font's units and the font's texture coordinate scale is set to match (ScaleUV). A keycap is coverage: white with its alpha (a
-// palette of 15 white alpha levels in indices the font does not use, for a paletted font).
+// empty boxes in some, are replaced) and a texture of its own, followed by the records that came after the font's;
+// +0x14, +0xA and +0x1C point there. The texture holds the font's glyphs packed again, each box grown by
+// fontvector::kRoom on every side (offsets moved to match, advances and kerning kept), and below them a band of
+// cells, one per code. It has twice the texels each way: the glyphs drawn again from a TrueType font of the same
+// design when one is given (src/common/font_vector.h), the rest made finer (src/common/glyph_scale.h), and keycaps
+// drawn at that size; the glyph table stays in the font's units and the font's texture coordinate scale is set to
+// match (ScaleUV). A keycap is coverage: white
+// with its alpha (a palette of 15 white alpha levels in indices the font does not use, for a paletted font).
 #include <cstdint>
 #include <string>
 #include <vector>
 
+#include "common/font_vector.h"
 #include "common/key_caps.h"
 
 namespace fontcaps {
@@ -43,8 +47,11 @@ struct Layout {
     uint32_t fake = 0;            // 8 bytes for a texture header naming the data (MarkDirty)
 };
 
-// the copy, or empty when the file is not a font this can extend (why in *why)
-std::vector<uint8_t> Extend(const std::vector<uint8_t>& file, Layout& out, std::string* why = nullptr);
+// the copy, or empty when the file is not a font this can extend (why in *why). With ttf, a TrueType font of the
+// same design, the glyphs it has are drawn from it (src/common/font_vector.h, what was drawn in *drawn); a TrueType
+// font that cannot be used leaves the font's own glyphs, its reason in *why.
+std::vector<uint8_t> Extend(const std::vector<uint8_t>& file, Layout& out, std::string* why = nullptr,
+                            const std::vector<uint8_t>* ttf = nullptr, fontvector::Result* drawn = nullptr);
 
 // writes slot's keycap into a copy (mask cell_h * scale texels high; wider ones are cut), its glyph as wide as the
 // mask; an empty mask empties the slot

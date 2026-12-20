@@ -1,0 +1,4 @@
+// The TrueType fonts the game's fonts are drawn from (src/common/font_faces.h); their licenses are in src/res/fonts
+MOHRS_FONT_GARAMOND_MEDIUM RCDATA "@CMAKE_CURRENT_SOURCE_DIR@/src/res/fonts/EBGaramond-Medium.ttf"
+MOHRS_FONT_GARAMOND_REGULAR RCDATA "@CMAKE_CURRENT_SOURCE_DIR@/src/res/fonts/EBGaramond-Regular.ttf"
+MOHRS_FONT_COUSINE RCDATA "@CMAKE_CURRENT_SOURCE_DIR@/src/res/fonts/Cousine-Regular.ttf"

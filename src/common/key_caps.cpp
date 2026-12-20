@@ -629,24 +629,6 @@ std::vector<uint8_t> UpscaleIndexed(const std::vector<uint8_t>& rows, uint32_t w
     return out;
 }
 
-std::vector<uint8_t> UpscaleAlpha(const std::vector<uint8_t>& rows, uint32_t width, uint32_t height,
-                                  uint32_t factor) {
-    const uint32_t w = width * factor, h = height * factor;
-    std::vector<uint8_t> out(size_t(w) * h, 0);
-    if (!width || !height || rows.size() < size_t(width) * height) return out;
-    for (uint32_t y = 0; y < h; y++) {
-        Tap ty = TapAt(y, factor, height);
-        for (uint32_t x = 0; x < w; x++) {
-            Tap tx = TapAt(x, factor, width);
-            float a = rows[size_t(ty.a) * width + tx.a] * (1 - tx.t) * (1 - ty.t) +
-                      rows[size_t(ty.a) * width + tx.b] * tx.t * (1 - ty.t) +
-                      rows[size_t(ty.b) * width + tx.a] * (1 - tx.t) * ty.t + rows[size_t(ty.b) * width + tx.b] * tx.t * ty.t;
-            out[size_t(y) * w + x] = uint8_t(std::clamp(std::lround(a), 0L, 255L));
-        }
-    }
-    return out;
-}
-
 std::vector<uint8_t> Scaled(const std::vector<uint8_t>& full, uint32_t factor) {
     Shape s;
     if (!Parse(full, s) || s.count < 256 || factor < 1) return {};

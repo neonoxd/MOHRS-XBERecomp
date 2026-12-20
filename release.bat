@@ -37,6 +37,9 @@ rem DXC, which the Vulkan renderer (the default under Wine and Proton) compiles 
 rem executables by the build; without it the picture stays black
 for %%f in (dxcompiler dxil) do copy /y "%OUT%\%%f.dll" "%STAGE%\" >nul || (echo %OUT%\%%f.dll is missing & exit /b 1)
 copy /y "%SDK%\THIRD_PARTY.txt" "%STAGE%\" >nul || exit /b 1
+rem the licenses of the fonts in the executables (src/common/font_faces.h)
+copy /y src\res\fonts\OFL-EBGaramond.txt "%STAGE%\LICENSE-EBGaramond.txt" >nul || exit /b 1
+copy /y src\res\fonts\OFL-Cousine.txt "%STAGE%\LICENSE-Cousine.txt" >nul || exit /b 1
 copy /y LICENSE "%STAGE%\LICENSE.txt" >nul || exit /b 1
 rem RecompLauncher reads it from the top of the zip: the player's copy, the setup step, settings and saves
 copy /y recomplauncher.json "%STAGE%\" >nul || exit /b 1

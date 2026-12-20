@@ -88,6 +88,17 @@ set_source_files_properties(${cursor_resource} PROPERTIES OBJECT_DEPENDS ${CMAKE
 target_sources(MOHRS PRIVATE ${cursor_resource})
 target_sources(MOHRSCoop PRIVATE ${cursor_resource})
 
+# Embed the TrueType fonts the game's fonts are drawn from (src/common/font_faces.h)
+set(fonts_resource ${CMAKE_CURRENT_BINARY_DIR}/fonts.rc)
+configure_file(src/fonts.rc.in ${fonts_resource} @ONLY)
+set_source_files_properties(${fonts_resource} PROPERTIES OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/res/fonts/EBGaramond-Medium.ttf;${CMAKE_CURRENT_SOURCE_DIR}/src/res/fonts/EBGaramond-Regular.ttf;${CMAKE_CURRENT_SOURCE_DIR}/src/res/fonts/Cousine-Regular.ttf")
+target_sources(MOHRS PRIVATE ${fonts_resource})
+target_sources(MOHRSCoop PRIVATE ${fonts_resource})
+# stb_truetype (src/common/font_vector.cpp), from ImGui
+target_include_directories(MOHRS PRIVATE ${imgui_SOURCE_DIR})
+target_include_directories(MOHRSCoop PRIVATE ${imgui_SOURCE_DIR})
+
 # the boot splash beside the executables, where the runtime looks for it (GameInfo::splash); release.bat ships it
 set(splash_png ${CMAKE_CURRENT_SOURCE_DIR}/src/res/splash.png)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/res)

@@ -10,6 +10,7 @@
 
 #include "common/feng.h"
 #include "common/font_caps.h"
+#include "common/font_faces.h"
 #include "common/guest_block.h"
 #include "common/key_caps.h"
 #include "common/mouse_keyboard.h"
@@ -432,8 +433,10 @@ bool FontFile(X86Context& ctx, const std::string& name) {
         if (!font && f.hash == hash && !SameLoad(f.original, f.block.Current())) font = &f;
     if (!font) {
         fontcaps::Layout layout;
-        std::string why;
-        std::vector<uint8_t> copy = fontcaps::Extend(file, layout, &why);
+        std::string why, face;
+        const std::vector<uint8_t>* ttf = fontfaces::For(name, &face);
+        fontvector::Result drawn;
+        std::vector<uint8_t> copy = fontcaps::Extend(file, layout, &why, ttf, &drawn);
         if (copy.empty()) {
             LOGE("Prompts: %s left without keycaps (%s)", name.c_str(), why.c_str());
             return false;
@@ -442,6 +445,12 @@ bool FontFile(X86Context& ctx, const std::string& name) {
         font = &g_fonts.back();
         LOGR("Prompts: %s given with keycaps (%ux%u, keycaps %u high)", name.c_str(), layout.width, layout.height,
              layout.cell_h);
+        if (drawn.drawn)
+            LOGR("Fonts: %s drawn from %s (%u glyphs, %u its own; width x%.2f, weight x%.2f, shadow %d,%d)",
+                 name.c_str(), face.c_str(), drawn.drawn, drawn.skipped, drawn.width, drawn.ink, drawn.shadow_x,
+                 drawn.shadow_y);
+        else if (ttf)
+            LOGW("Fonts: %s keeps its own glyphs (%s)", name.c_str(), why.c_str());
     }
     bool fresh = false;
     uint32_t va = font->block.Hold(font->file, &fresh);

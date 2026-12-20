@@ -2,7 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
+
+#include "common/font_vector.h"
+#include "common/glyph_scale.h"
 
 namespace fontcaps {
 
@@ -64,7 +68,8 @@ uint32_t Find(const uint8_t* font, uint32_t code) {
     return 0;
 }
 
-std::vector<uint8_t> Extend(const std::vector<uint8_t>& file, Layout& out, std::string* why) {
+std::vector<uint8_t> Extend(const std::vector<uint8_t>& file, Layout& out, std::string* why,
+                            const std::vector<uint8_t>* ttf, fontvector::Result* drawn) {
     out = {};
     const uint8_t* f = file.data();
     const uint32_t size = uint32_t(file.size());
@@ -110,17 +115,70 @@ std::vector<uint8_t> Extend(const std::vector<uint8_t>& file, Layout& out, std::
     const int cap_h = f[cap + 3], cap_top = int8_t(f[cap + 10]);
     const int pad = std::max(1, (cap_h * 22 + 50) / 100);
     const uint32_t cell_h = uint32_t(cap_h + 2 * pad);
-    const uint32_t cell_w = std::min<uint32_t>(std::min<uint32_t>(255, cell_h * 3), w - 2);
-    const uint32_t per_row = (w - 1) / (cell_w + 1);
-    if (!per_row || cell_h > 120) return Fail(why, "glyph size"), std::vector<uint8_t>{};
-    const uint32_t rows = (kSlots + per_row - 1) / per_row;
-    uint32_t height = h + rows * (cell_h + 1) + 1;
-    if (swizzled) height = Pow2(height);
-    // the texture at twice the texels (the glyph table keeps the font's units; ScaleUV): a keycap's edges and words
-    // are drawn finer than a font's few rows of texels show them. A keycap of 36 rows is fine as it is.
-    uint32_t scale = cell_h >= 36 ? 1 : 2;
-    while (scale > 1 && (w * scale > 2048 || height * scale > 2048)) scale /= 2;
-    if (height * scale > 2048) return Fail(why, "texture too tall"), std::vector<uint8_t>{};
+    if (cell_h > 120) return Fail(why, "glyph size"), std::vector<uint8_t>{};
+
+    // the font's glyphs, less the codes the keycaps take
+    constexpr uint32_t R = fontvector::kRoom;
+    constexpr uint32_t kGap = 1;  // the clear texels between packed boxes
+    std::vector<std::array<uint8_t, kGlyph>> glyphs;
+    std::vector<uint32_t> index;  // each one's in the font's table
+    for (uint32_t i = 0; i < count; i++) {
+        std::array<uint8_t, kGlyph> g;
+        std::memcpy(g.data(), f + table + i * kGlyph, kGlyph);
+        uint16_t code = R16(g.data());
+        if (code >= kFirst && code < kFirst + kSlots) continue;
+        if (g[2] && g[3] && (g[2] + 2 * R > 255 || g[3] + 2 * R > 255 || int8_t(g[9]) < -128 + int(R) ||
+                             int8_t(g[10]) < -128 + int(R) || R16(g.data() + 4) + g[2] > w || R16(g.data() + 6) + g[3] > h))
+            return Fail(why, "glyph outside the texture or too large"), std::vector<uint8_t>{};
+        glyphs.push_back(g);
+        index.push_back(i);
+    }
+
+    // the copy's texture, in the font's units: two empty rows (what a blank glyph reads), the glyphs' boxes grown by
+    // R on each side packed in rows, the tallest first, a texel apart and from the texture's edges, then a row of
+    // cells for the keycaps. The draw reads half a texel past a box's edges and filters, so boxes packed edge to edge
+    // (as the game's fonts are) show a sliver of their neighbours.
+    struct Packing {
+        uint32_t width = 0, height = 0, cells_y = 0, cell_w = 0, per_row = 0;
+        std::vector<fontvector::Place> places;  // index: the glyph's in glyphs
+    };
+    std::vector<size_t> order(glyphs.size());
+    for (size_t i = 0; i < order.size(); i++) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return glyphs[a][3] > glyphs[b][3]; });
+    auto pack = [&](uint32_t width, Packing& p) {
+        p = {};
+        p.width = width;
+        p.places.assign(glyphs.size(), fontvector::Place{0, 0, 0});
+        uint32_t x = kGap, y = 2, shelf = 0;
+        for (size_t i : order) {
+            const auto& g = glyphs[i];
+            if (!g[2] || !g[3]) continue;
+            uint32_t gw = g[2] + 2 * R, gh = g[3] + 2 * R;
+            if (gw + 2 * kGap > width) return false;
+            if (x + gw + kGap > width) y += shelf + kGap, x = kGap, shelf = 0;
+            p.places[i] = {index[i], x, y};
+            x += gw + kGap;
+            shelf = std::max(shelf, gh);
+        }
+        p.cell_w = std::min<uint32_t>(std::min<uint32_t>(255, cell_h * 3), width - 2);
+        p.per_row = (width - 1) / (p.cell_w + 1);
+        if (!p.per_row) return false;
+        p.cells_y = y + shelf + 1;
+        p.height = p.cells_y + (kSlots + p.per_row - 1) / p.per_row * (cell_h + 1);
+        if (swizzled) p.height = Pow2(p.height);
+        return true;
+    };
+    // the font's width, or twice that when the texture comes out smaller (a swizzled one's height rounds up)
+    Packing packing, wider;
+    if (!pack(w, packing)) return Fail(why, "glyph size"), std::vector<uint8_t>{};
+    if (pack(w * 2, wider) && uint64_t(wider.width) * wider.height < uint64_t(packing.width) * packing.height)
+        packing = std::move(wider);
+    const uint32_t width = packing.width, height = packing.height, cell_w = packing.cell_w, per_row = packing.per_row;
+    // the texture at twice the texels (the glyph table keeps the font's units; ScaleUV): the font's outlines and the
+    // keycaps drawn finer than its few rows of texels show them
+    uint32_t scale = 2;
+    while (scale > 1 && (width * scale > 2048 || height * scale > 2048)) scale /= 2;
+    if (width * scale > 2048 || height * scale > 2048) return Fail(why, "texture too large"), std::vector<uint8_t>{};
 
     // the font's texels as rows, and the index the empty ones have
     std::vector<uint8_t> rows_in(size_t(w) * h, 0);
@@ -139,13 +197,17 @@ std::vector<uint8_t> Extend(const std::vector<uint8_t>& file, Layout& out, std::
     out.paletted = type == kPaletted;
     out.swizzled = swizzled;
     out.scale = scale;
-    out.width = w * scale;
+    out.width = width * scale;
     out.height = height * scale;
     out.cell_w = cell_w;
     out.cell_h = cell_h;
     out.top = int8_t(cap_top - pad);
     out.level[0] = clear;
     uint32_t colours[256] = {};
+    // paletted: a clear entry in black for the clear texels beside dark ink. The GPU filters the decoded colours as
+    // they are, a clear texel's colour weighed like any other: the font's clear entry (near white in the FEFonts)
+    // beside a shadow or an outline would draw a light rim around it.
+    uint8_t clear_dark = clear;
     if (out.paletted) {
         std::memcpy(colours, f + palette + 0x10, sizeof(colours));
         uint32_t found = 1;
@@ -153,35 +215,118 @@ std::vector<uint8_t> Extend(const std::vector<uint8_t>& file, Layout& out, std::
             if (!used[i] && i != clear) out.level[found++] = uint8_t(i);
         if (found < 16) return Fail(why, "no free palette entries"), std::vector<uint8_t>{};
         for (uint32_t a = 1; a < 16; a++) colours[out.level[a]] = (uint32_t(a * 17) << 24) | 0xFFFFFF;
+        for (uint32_t i = 0; i < 256 && clear_dark == clear; i++)
+            if (!used[i] && i != clear && std::find(out.level, out.level + 16, uint8_t(i)) == out.level + 16)
+                clear_dark = uint8_t(i);
+        if (clear_dark == clear) return Fail(why, "no free palette entries"), std::vector<uint8_t>{};
+        colours[clear_dark] = 0;
     }
     for (uint32_t i = 0; i < kSlots; i++) {
         out.cell_x[i] = 1 + (i % per_row) * (cell_w + 1);
-        out.cell_y[i] = h + 1 + (i / per_row) * (cell_h + 1);
+        out.cell_y[i] = packing.cells_y + (i / per_row) * (cell_h + 1);
     }
-    // the font's texels filtered up, the in-between colours of a paletted one in entries it does not use
-    std::vector<uint8_t> texels(size_t(out.width) * out.height, clear);
-    std::vector<uint8_t> big;
+    // the font's outlines drawn again at the finer size (src/common/glyph_scale.h), each glyph moved to its place
+    glyphscale::Grey grey;
+    grey.width = w;
+    grey.height = h;
+    grey.alpha.resize(rows_in.size());
+    grey.grey.resize(rows_in.size(), 1.0f);
+    for (size_t i = 0; i < rows_in.size(); i++) {
+        if (!out.paletted) {
+            grey.alpha[i] = float(rows_in[i]) / 255.0f;
+            continue;
+        }
+        uint32_t c = colours[rows_in[i]];
+        grey.alpha[i] = float(c >> 24) / 255.0f;
+        grey.grey[i] = float((c & 0xFF) + ((c >> 8) & 0xFF) + ((c >> 16) & 0xFF)) / (3.0f * 255.0f);
+    }
+    const bool steps = glyphscale::AllOrNothing(grey);
+    glyphscale::Grey atlas;
+    atlas.width = out.width;
+    atlas.height = out.height;
+    atlas.alpha.assign(size_t(atlas.width) * atlas.height, 0.0f);
+    atlas.grey.assign(atlas.alpha.size(), 1.0f);
+    std::vector<fontvector::Place> places;
+    for (size_t i = 0; i < glyphs.size(); i++) {
+        auto& g = glyphs[i];
+        if (!g[2] || !g[3]) {
+            W16(g.data() + 4, 0);  // in the empty rows
+            W16(g.data() + 6, 0);
+            continue;
+        }
+        // the glyph alone in its grown box, made finer: what its outline spreads to stays in its box
+        const fontvector::Place& p = packing.places[i];
+        const uint32_t u = R16(g.data() + 4), v = R16(g.data() + 6), gw = g[2], gh = g[3];
+        glyphscale::Grey alone;
+        alone.width = gw + 2 * R;
+        alone.height = gh + 2 * R;
+        alone.alpha.assign(size_t(alone.width) * alone.height, 0.0f);
+        alone.grey.assign(alone.alpha.size(), 1.0f);
+        for (uint32_t y = 0; y < gh; y++) {
+            for (uint32_t x = 0; x < gw; x++) {
+                alone.alpha[size_t(y + R) * alone.width + x + R] = grey.alpha[size_t(v + y) * w + u + x];
+                alone.grey[size_t(y + R) * alone.width + x + R] = grey.grey[size_t(v + y) * w + u + x];
+            }
+        }
+        const glyphscale::Grey fine = glyphscale::Upscale(alone, scale, steps);
+        for (uint32_t y = 0; y < fine.height; y++) {
+            const size_t from = size_t(y) * fine.width, to = size_t(p.v * scale + y) * atlas.width + p.u * scale;
+            std::copy_n(fine.alpha.begin() + from, fine.width, atlas.alpha.begin() + to);
+            std::copy_n(fine.grey.begin() + from, fine.width, atlas.grey.begin() + to);
+        }
+        W16(g.data() + 4, uint16_t(p.u));
+        W16(g.data() + 6, uint16_t(p.v));
+        g[2] = uint8_t(gw + 2 * R);
+        g[3] = uint8_t(gh + 2 * R);
+        g[9] = uint8_t(int8_t(g[9]) - int(R));
+        g[10] = uint8_t(int8_t(g[10]) - int(R));
+        places.push_back(p);
+    }
+    // the glyphs a TrueType font of the same design has, drawn from it instead
+    if (drawn) *drawn = {};
+    if (ttf && !ttf->empty()) {
+        fontvector::Result result;
+        std::string vector_why;
+        if (fontvector::Redraw(f, grey, *ttf, scale, places, atlas, &result, &vector_why)) {
+            if (drawn) *drawn = result;
+        } else if (why) {
+            *why = "TrueType font not used: " + vector_why;
+        }
+    }
+    std::vector<uint8_t> texels;
     if (out.paletted) {
         bool free[256];
         for (uint32_t i = 0; i < 256; i++) free[i] = !used[i] && i != clear;
         for (uint32_t a = 1; a < 16; a++) free[out.level[a]] = false;
-        big = keycaps::UpscaleIndexed(rows_in, w, h, scale, colours, free);
+        free[clear_dark] = false;
+        texels = glyphscale::Indexed(atlas, colours, free, clear);
+        // a clear texel whose covered neighbours (the texels the filter mixes it with) are mostly dark takes the
+        // black clear entry
+        const int aw = int(atlas.width), ah = int(atlas.height);
+        for (int y = 0; y < ah; y++) {
+            for (int x = 0; x < aw; x++) {
+                if (texels[size_t(y) * aw + x] != clear) continue;
+                float cover = 0, lit = 0;
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        const int nx = x + dx, ny = y + dy;
+                        if (nx < 0 || ny < 0 || nx >= aw || ny >= ah) continue;
+                        const size_t n = size_t(ny) * aw + nx;
+                        cover += atlas.alpha[n];
+                        lit += atlas.alpha[n] * atlas.grey[n];
+                    }
+                }
+                if (cover > 0 && lit < 0.5f * cover) texels[size_t(y) * aw + x] = clear_dark;
+            }
+        }
     } else {
-        big = keycaps::UpscaleAlpha(rows_in, w, h, scale);
+        texels.resize(atlas.alpha.size());
+        for (size_t i = 0; i < texels.size(); i++) texels[i] = uint8_t(std::lround(atlas.alpha[i] * 255.0f));
     }
-    std::copy(big.begin(), big.end(), texels.begin());
 
     // the copy: the file, the glyph table with the keycaps' codes, the texture, the records after it
     std::vector<uint8_t> copy(file);
     copy.resize(Align(uint32_t(copy.size()), 16), 0);
-    std::vector<std::array<uint8_t, kGlyph>> glyphs;
-    for (uint32_t i = 0; i < count; i++) {
-        std::array<uint8_t, kGlyph> g;
-        std::memcpy(g.data(), f + table + i * kGlyph, kGlyph);
-        uint16_t code = R16(g.data());
-        if (code >= kFirst && code < kFirst + kSlots) continue;
-        glyphs.push_back(g);
-    }
     for (uint32_t i = 0; i < kSlots; i++) {
         std::array<uint8_t, kGlyph> g{};
         W16(g.data(), uint16_t(kFirst + i));

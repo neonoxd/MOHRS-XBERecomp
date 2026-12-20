@@ -90,8 +90,5 @@ std::vector<uint8_t> Scaled(const std::vector<uint8_t>& full, uint32_t factor);
 // used then), the most common first; the rest take the entry in use nearest them. palette: BGRA, 256 entries.
 std::vector<uint8_t> UpscaleIndexed(const std::vector<uint8_t>& rows, uint32_t width, uint32_t height,
                                     uint32_t factor, uint32_t palette[256], bool free[256]);
-// the same for 8-bit alpha
-std::vector<uint8_t> UpscaleAlpha(const std::vector<uint8_t>& rows, uint32_t width, uint32_t height,
-                                  uint32_t factor);
 
 }  // namespace keycaps

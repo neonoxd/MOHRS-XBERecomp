@@ -1,11 +1,13 @@
 // Keycap glyphs in the game's fonts (src/common/font_caps.h).
 // Build and run:
 //   cmd //c "tools\\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc tests/font_caps_test.cpp
-//     src/common/font_caps.cpp src/common/key_caps.cpp -lgdi32 -luser32 -o re/font_caps_test.exe"
-//     && ./re/font_caps_test.exe [font.xfn ... [--sheet out.bmp]]
+//     src/common/font_caps.cpp src/common/font_vector.cpp src/common/glyph_scale.cpp src/common/key_caps.cpp
+//     -Iout/build/release/_deps/imgui-src -lgdi32 -luser32 -o re/font_caps_test.exe"
+//     && ./re/font_caps_test.exe [--face FEFont=EBGaramond-Bold.ttf ...] [font.xfn ... [--sheet out.bmp]]
 // Without fonts it checks a font it makes up; with the game's .xfn files (shell.viv, pause.viv, a level's level.viv)
-// it extends each, puts keycaps in, checks every glyph the font had still reads the same, and with --sheet draws a
-// line of text in each the way the game's draw places glyphs.
+// it extends each, puts keycaps in, checks every glyph the font had keeps its ink, and with --sheet draws a
+// line of text in each the way the game's draw places glyphs. --face draws the glyphs of the fonts whose names start
+// with its prefix from that TrueType font (src/common/font_vector.h).
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -73,8 +75,11 @@ struct Texture {
         if (!paletted) return (uint32_t(v) << 24) | 0xFFFFFF;
         return palette ? R32(palette + v * 4) : 0;
     }
-    // as the GPU's bilinear filter reads it at (u, v) in the font's units, a texture scale times as fine: BGRA
+    // as the GPU's bilinear filter reads it at (u, v) in the font's units, a texture scale times as fine: BGRA. The
+    // GPU filters the decoded colours as they are, a clear texel's colour weighed like any other (FONT_CAPS_PREMULTIPLY:
+    // weighed by alpha, as a premultiplied texture would)
     uint32_t Sample(float u, float v, uint32_t scale) const {
+        static const bool premultiply = std::getenv("FONT_CAPS_PREMULTIPLY") != nullptr;
         float x = u * float(scale) - 0.5f, y = v * float(scale) - 0.5f;
         int x0 = int(std::floor(x)), y0 = int(std::floor(y));
         float tx = x - float(x0), ty = y - float(y0);
@@ -84,15 +89,18 @@ struct Texture {
                 uint32_t cx = uint32_t(std::clamp(x0 + i, 0, int(w) - 1)), cy = uint32_t(std::clamp(y0 + j, 0, int(h) - 1));
                 float wgt = (i ? tx : 1 - tx) * (j ? ty : 1 - ty);
                 uint32_t c = Colour(cx, cy);
-                float a = float(c >> 24);
-                for (int ch = 0; ch < 3; ch++) sum[ch] += wgt * float((c >> (ch * 8)) & 0xFF) * a / 255.0f;
+                float a = float(c >> 24), k = premultiply ? a / 255.0f : 1.0f;
+                for (int ch = 0; ch < 3; ch++) sum[ch] += wgt * float((c >> (ch * 8)) & 0xFF) * k;
                 sum[3] += wgt * a;
             }
         }
         uint32_t out = uint32_t(std::lround(std::clamp(sum[3], 0.0f, 255.0f))) << 24;
-        if (sum[3] > 0.5f)
+        if (!premultiply) {
+            for (int ch = 0; ch < 3; ch++) out |= uint32_t(std::clamp(std::lround(sum[ch]), 0L, 255L)) << (ch * 8);
+        } else if (sum[3] > 0.5f) {
             for (int ch = 0; ch < 3; ch++)
                 out |= uint32_t(std::clamp(std::lround(sum[ch] * 255.0f / sum[3]), 0L, 255L)) << (ch * 8);
+        }
         return out;
     }
 };
@@ -161,61 +169,130 @@ static const char* kKeys[] = {"E", "Space", "Left Mouse", "Right Mouse", "Esc", 
                               "Wheel Down", "Up", "F5", "Ctrl", "Caps Lock", "Backspace", "Middle Mouse", "Mouse 4"};
 
 // extends a font, puts every key above in, checks the copy; true when it could be extended
+// TrueType fonts by the start of the game fonts' names (--face)
+struct Face {
+    std::string prefix;
+    std::vector<uint8_t> ttf;
+};
+static std::vector<Face> g_faces;
+
 static bool Check(const std::vector<uint8_t>& file, const char* name, Sheet* sheet) {
     Layout l;
     std::string why;
-    std::vector<uint8_t> copy = fontcaps::Extend(file, l, &why);
+    const std::vector<uint8_t>* ttf = nullptr;
+    for (const Face& f : g_faces)
+        if (std::strncmp(name, f.prefix.c_str(), f.prefix.size()) == 0) ttf = &f.ttf;
+    fontvector::Result drawn;
+    std::vector<uint8_t> copy = fontcaps::Extend(file, l, &why, ttf, &drawn);
     if (copy.empty()) {
         std::printf("  %s: not extended (%s)\n", name, why.c_str());
         return false;
+    }
+    if (ttf) {
+        CHECK(drawn.drawn > 0);
+        std::printf("  %s TrueType: %u glyphs drawn, %u not in it, width x%.2f, ink x%.2f, shadow (%d, %d), most clipped %02X %.0f%%%s%s\n",
+                    name, drawn.drawn, drawn.skipped, drawn.width, drawn.ink, drawn.shadow_x, drawn.shadow_y, drawn.clipped_code,
+                    drawn.clipped * 100, why.empty() ? "" : ", ", why.c_str());
     }
     for (uint32_t i = 0; i < std::size(kKeys); i++) {
         keycaps::Mask m = keycaps::DrawGlyph(keycaps::CapFor(kKeys[i]), l.cell_h * l.scale);
         CHECK(m.height == l.cell_h * l.scale && m.width > 0);
         fontcaps::Put(copy.data(), l, i, m);
     }
-    // every glyph it had is where it was and reads about the same, filtered as the GPU filters it (a finer texture
-    // reads its in-between colours from its own palette entries); the new codes are found
+    // every glyph it had is found, its box moved and grown, and keeps its ink: over its box, the coverage and the
+    // lit part (coverage times grey) of the finer texels add up to about the font's (glyph_scale.h moves edges by a
+    // fraction of a texel and rounds corners); the new codes are found
     Texture a(file.data()), b(copy.data());
     uint32_t count = R16(file.data() + 0xA), table = R32(file.data() + 0x14), same = 0, glyphs = 0;
     double worst = 0;
+    auto ink = [](const Texture& t, int x0, int y0, int x1, int y1, double& cover, double& lit) {
+        cover = lit = 0;
+        for (int y = std::max(y0, 0); y < std::min(y1, int(t.h)); y++) {
+            for (int x = std::max(x0, 0); x < std::min(x1, int(t.w)); x++) {
+                uint32_t c = t.Colour(uint32_t(x), uint32_t(y));
+                double al = double(c >> 24) / 255.0;
+                cover += al;
+                lit += al * double((c & 0xFF) + ((c >> 8) & 0xFF) + ((c >> 16) & 0xFF)) / 765.0;
+            }
+        }
+    };
     for (uint32_t i = 0; i < count; i++) {
         const uint8_t* e = file.data() + table + i * 12;
         uint32_t code = R16(e);
         if (code >= fontcaps::kFirst && code < fontcaps::kFirst + fontcaps::kSlots) continue;
         glyphs++;
         uint32_t g = fontcaps::Find(copy.data(), code);
-        if (!g || std::memcmp(copy.data() + g, e, 12) != 0) {
+        // its box moved and grown by kRoom on each side, its advance and kerning as they were
+        const uint8_t* n = g ? copy.data() + g : nullptr;
+        const int room = e[2] && e[3] ? int(fontvector::kRoom) : 0;
+        if (!n || n[8] != e[8] || n[11] != e[11] || n[2] != e[2] + 2 * room || n[3] != e[3] + 2 * room ||
+            int8_t(n[9]) != int8_t(e[9]) - room || int8_t(n[10]) != int8_t(e[10]) - room) {
             std::printf("    glyph %02X not found as it was\n", code);
             continue;
         }
-        double off = 0;
-        uint32_t n = 0;
-        for (uint32_t y = 0; y < e[3]; y++) {
-            for (uint32_t x = 0; x < e[2]; x++) {
-                // between the texel centres, where filtering mixes them
-                for (float d : {0.25f, 0.5f, 0.75f}) {
-                    float fu = float(R16(e + 4) + x) + d, fv = float(R16(e + 6) + y) + d;
-                    uint32_t ca = a.Sample(fu, fv, 1), cb = b.Sample(fu, fv, l.scale);
-                    for (int ch = 0; ch < 32; ch += 8) off += std::abs(int((ca >> ch) & 0xFF) - int((cb >> ch) & 0xFF)) * ((ca >> 24) + (cb >> 24)) / 510.0;
-                    n += 4;
+        if (!room) {
+            same++;
+            continue;
+        }
+        // its box in the font (the texels around it are other glyphs'), the grown box in the copy
+        const int k = int(l.scale), x0 = R16(e + 4), y0 = R16(e + 6), x1 = x0 + e[2], y1 = y0 + e[3];
+        const int u = R16(n + 4), v = R16(n + 6);
+        double ca, la, cb, lb;
+        ink(a, x0, y0, x1, y1, ca, la);
+        ink(b, u * k, v * k, (u + n[2]) * k, (v + n[3]) * k, cb, lb);
+        cb /= k * k, lb /= k * k;
+        // a few texels of slack: the corners rounded off a dot or a small ring (the degree sign) are a texel or two
+        double off = std::max(std::abs(cb - ca) / (ca + 10.0), std::abs(lb - la) / (la + 10.0));
+        worst = std::max(worst, off);
+        if (off < 0.15) same++;
+        else if (!ttf) std::printf("    glyph %02X: coverage %.1f -> %.1f, lit %.1f -> %.1f\n", code, ca, cb, la, lb);
+    }
+    // drawn from a TrueType font the glyphs are another design's: about the game's weight, and in their boxes
+    if (ttf) {
+        CHECK(drawn.ink > 0.75f && drawn.ink < 1.3f);
+        CHECK(drawn.clipped < 0.35f);
+    } else {
+        CHECK(same == glyphs);
+    }
+    for (uint32_t i = 0; i < fontcaps::kSlots; i++) CHECK(fontcaps::Find(copy.data(), fontcaps::kFirst + i) == l.entry[i]);
+    CHECK(b.h == l.height && b.w == l.width);
+    CHECK(b.w == a.w * l.scale || b.w == 2 * a.w * l.scale);  // the glyphs packed again, maybe twice as wide
+    // what the draw reads for a glyph (its box and a texel around it) holds no other glyph's box and stays in the
+    // texture; the font's own packing, edge to edge, for comparison
+    auto touching = [](const uint8_t* font, uint32_t tw, uint32_t th, bool& outside) {
+        const uint8_t* t = font + R32(font + 0x14);
+        const uint32_t n = R16(font + 0xA);
+        uint32_t count = 0;
+        outside = false;
+        for (uint32_t i = 0; i < n; i++) {
+            const uint8_t* e = t + i * 12;
+            if (!e[2] || !e[3]) continue;
+            const int x0 = R16(e + 4) - 1, y0 = R16(e + 6) - 1, x1 = R16(e + 4) + e[2] + 1, y1 = R16(e + 6) + e[3] + 1;
+            if (x0 < 0 || y0 < 0 || x1 > int(tw) || y1 > int(th)) outside = true;
+            for (uint32_t j = 0; j < n; j++) {
+                const uint8_t* o = t + j * 12;
+                if (j == i || !o[2] || !o[3]) continue;
+                const int u0 = R16(o + 4), v0 = R16(o + 6), u1 = u0 + o[2], v1 = v0 + o[3];
+                if (u0 < x1 && x0 < u1 && v0 < y1 && y0 < v1) {
+                    count++;
+                    break;
                 }
             }
         }
-        double mean = n ? off / n : 0;
-        worst = std::max(worst, mean);
-        same += mean < 12.0;  // filtering twice: a little softer between texels
-    }
-    CHECK(same == glyphs);
-    for (uint32_t i = 0; i < fontcaps::kSlots; i++) CHECK(fontcaps::Find(copy.data(), fontcaps::kFirst + i) == l.entry[i]);
-    CHECK(b.h == l.height && b.w == l.width);
-    CHECK(b.w == a.w * l.scale);
+        return count;
+    };
+    bool font_out = false, copy_out = false;
+    const uint32_t font_touch = touching(file.data(), a.w, a.h, font_out);
+    const uint32_t copy_touch = touching(copy.data(), b.w / l.scale, b.h / l.scale, copy_out);
+    if (font_touch || copy_touch)
+        std::printf("    glyphs reading a neighbour: font %u, copy %u\n", font_touch, copy_touch);
+    CHECK(copy_touch == 0 && !copy_out);
     if (const char* dir = std::getenv("FONT_CAPS_DUMP")) {
         std::ofstream(std::string(dir) + "/" + name + ".copy", std::ios::binary)
             .write(reinterpret_cast<const char*>(copy.data()), std::streamsize(copy.size()));
     }
-    std::printf("  %s: %ux%u -> %ux%u (x%u), keycaps %ux%u, %u of %u glyphs read the same (worst mean %.1f)\n", name,
-                a.w, a.h, b.w, b.h, l.scale, l.cell_w, l.cell_h, same, glyphs, worst);
+    std::printf("  %s: %ux%u -> %ux%u (x%u), keycaps %ux%u, %u of %u glyphs keep their ink (worst %.0f%%)\n", name,
+                a.w, a.h, b.w, b.h, l.scale, l.cell_w, l.cell_h, same, glyphs, worst * 100);
     if (sheet) {
         uint32_t rows = l.cell_h * 3 * 2 + 16;
         uint32_t y = sheet->h;
@@ -292,6 +369,14 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--sheet") == 0 && i + 1 < argc) {
             sheet_path = argv[++i];
+            continue;
+        }
+        if (std::strcmp(argv[i], "--face") == 0 && i + 1 < argc) {
+            std::string arg = argv[++i];
+            size_t eq = arg.find('=');
+            Face f{arg.substr(0, eq), Load(arg.substr(eq + 1).c_str())};
+            CHECK(eq != std::string::npos && !f.ttf.empty());
+            g_faces.push_back(std::move(f));
             continue;
         }
         std::vector<uint8_t> f = Load(argv[i]);

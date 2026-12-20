@@ -652,19 +652,67 @@ codes `0x80` to `0x9F`, codes the game's text never uses (the fonts have no glyp
 A glyph is 12 bytes: code (u16), width, height, texture x (u16), y (u16), advance, x and y offset (signed bytes),
 kerning pair count. The draw finds a glyph at index code − `0x20` when its code matches, else by the search above.
 
-The copy is the file, then the glyph table with the 32 codes merged in (`+0x0A`, `+0x14`), then the texture record
-with rows added below the font's glyphs for 32 cells (the height to the next power of two for a swizzled texture),
-its data on 128 bytes, then the records after it (palette, `i`), `+0x1C` set to match (`+0x04` kept). A cell is as high
-as the capital E with a fifth of that above and below, and at most three heights wide. `comicFont` and the
-`FEFont`s are paletted (`0x7B`): 15 palette entries no texel uses become white at 15 alpha levels. The others are
-8-bit alpha (`0x64`).
+The copy is the file, then the glyph table with the 32 codes merged in (`+0x0A`, `+0x14`), then the texture record,
+its data on 128 bytes, then the records after it (palette, `i`), `+0x1C` set to match (`+0x04` kept). The font's glyphs
+are packed again into the copy's texture, tallest first from row 2 (rows 0 and 1 stay clear for the empty glyphs, which
+get u = v = 0), each box grown by a texel on every side: width and height + 2, x and y offset − 1, the advance and
+the kerning as they were. The boxes are a texel apart and a texel from the texture's edges: the draw reads half a
+texel past a box and filters, so at the finer size boxes packed edge to edge show a sliver of their neighbours. The
+game's own fonts leave at least a texel between glyphs. The texture is the font's width or twice it, whichever needs the fewer texels, with rows
+below the glyphs for 32 cells (the height to the next power of two for a swizzled texture). A cell is as high as the
+capital E with a fifth of that above and below, and at most three heights wide. `comicFont` and the `FEFont`s are
+paletted (`0x7B`): 15 palette entries no texel uses become white at 15 alpha levels. The others are 8-bit alpha
+(`0x64`).
 
 A glyph is drawn as a quad from its offset + 0.5 to offset + width + 1.5, reading the texture from u − 0.5 to
-u + width + 0.5, times the font's texture coordinate scale. The copy's texture has twice the texels each way (unless
-its cells are 36 rows high already, `FEFont26`): the font's own texels filtered up as the GPU filters them (a paletted
-font's in-between colours in entries it does not use) and the keycaps drawn at that size, while the glyph table keeps
-the font's units. After the init sets the scale from the texture's size, the hook on it (and each FEng update, for a
-font whose `+0x74` is its texture record) sets it to twice that, so every glyph reads the same texels as before.
+u + width + 0.5, times the font's texture coordinate scale. The copy's texture has twice the texels each way, while
+the glyph table keeps the font's units. After the init sets the scale from the texture's size, the hook on it (and
+each FEng update, for a font whose `+0x74` is its texture record) sets it to twice that. The text bounds
+(`0x162B20` / `0x15BEF0`) take the glyph boxes, so a line's box is a font texel larger on each side; the pen moves by
+the advances, as before.
+
+#### Font texture
+
+The game's fonts are small (capitals 12 to 26 texels high) and the text is drawn at the output's resolution, two to
+four and a half times the console's 480 lines. The copy's glyphs are drawn again at twice the size from a TrueType
+font of the same design (`src/common/font_faces.{h,cpp}`, `src/common/font_vector.{h,cpp}`, stb_truetype from ImGui):
+
+| Font | Design | TrueType font |
+|---|---|---|
+| `FEFont12-26` (menus) | bold Garamond, white with a black shadow up and left | EB Garamond Medium, in the executable |
+| `PauseScreenFont` | Garamond | EB Garamond Regular, in the executable |
+| `subtitleFont`, `objFont` | Lucida Console | `lucon.ttf` from the Windows fonts folder, else Cousine, in the executable |
+| `Arial14/16`, `debugFont` | Arial | `arial.ttf` from the Windows fonts folder |
+| `comicFont` | a bold typewriter face, white in a black outline | none |
+
+The fonts in the executable are in `src/res/fonts` with their licenses (SIL Open Font License), embedded by
+`src/fonts.rc.in`; the release carries the licenses. For each font the TrueType outlines are fitted to the game's:
+
+- size: the game's capital E fill height over the TrueType E; the width by the letters' and digits' ink widths
+  added up, the game's over the TrueType font's, kept to 0.7-1.15;
+- place: the baseline from the E, each glyph's ink centred across on the game glyph's ink; a glyph whose ink would
+  leave its box (an underscore, a macron, a middle dot the two designs set at other heights) centred up and down too;
+- a glyph too high for its grown box drawn smaller, a glyph still too wide (a typewriter font's serifed l and i)
+  drawn narrower, down to 0.6 of its width, what is left past the box cut off;
+- shadow: the offset (within 4 texels each way) that best explains the font's dark texels around its fill, drawn
+  behind the TrueType fill at that offset.
+
+The game's keycap codes and the glyphs the TrueType font does not have keep the game's texels, made finer by
+`src/common/glyph_scale.{h,cpp}`, as do all of a font with no TrueType font, a font whose TrueType font is missing, and
+every font with `MOHRS_FONTS=upscaled`:
+
+| Font | Its texels | The finer texels |
+|---|---|---|
+| `FEFont12-26`, `Arial14/16`, `PauseScreenFont`, `debugFont` | anti-aliased: 15-75% of the covered texels partly covered | Catmull-Rom upsampled, edges sharpened to about one finer texel, then 8 rounds of putting back each texel's coverage (the finer texels under it average to it) and sharpening again |
+| `objFont`, `subtitleFont`, `comicFont` | all or nothing | each texel's square blurred (Gaussian, 0.55 texel) and cut at half, so steps become slopes and curves; a texel that would cross half (a lone dot, a one-texel line or hole) keeps its square |
+
+A font counts as all or nothing when under 2% of its covered texels are between 10% and 90%. Each glyph is made finer
+alone in its grown box. A paletted font's in-between colours take entries it does not use, the most common first.
+The GPU filters the decoded colours as they are, so a clear texel's colour mixes into the texels beside it: the
+`FEFont`s' clear entry is near white (245, alpha 0), which drew a light rim around the shadow. In the copy a clear
+texel whose covered neighbours are mostly dark takes a black clear entry of its own (an entry the font does not use). The
+log has a line per font: `Fonts: FEFont14.xfn drawn from EB Garamond Medium (...)`. The copies of the 13 fonts take
+about 9 MB of contiguous memory.
 
 A key shown in text takes a free code, or the one shown longest ago; its keycap (a white key with its name knocked
 out, a mouse with its button filled) is drawn into every font copy at that font's cell height, and the texture is
@@ -823,11 +871,13 @@ cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc tests/p
 ```
 
 `tests/font_caps_test.cpp` checks the copies of a font it makes up; given the game's `.xfn` files (`tools/viv.py` with
-`.xfn` on shell.viv, pause.viv and a level's `level.viv`) it checks each and draws a line of text in it:
+`.xfn` on shell.viv, pause.viv and a level's `level.viv`) it checks each and draws a line of text in it. `--face`
+draws the fonts whose names start with its prefix from a TrueType font, and checks their weight and how much is cut
+off:
 
 ```powershell
-cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc tests/font_caps_test.cpp src/common/font_caps.cpp src/common/key_caps.cpp -lgdi32 -luser32 -o re/font_caps_test.exe"
-& re/font_caps_test.exe [font.xfn ...] [--sheet sheet.bmp]
+cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc -Iout/build/release/_deps/imgui-src tests/font_caps_test.cpp src/common/font_caps.cpp src/common/font_vector.cpp src/common/glyph_scale.cpp src/common/key_caps.cpp -lgdi32 -luser32 -o re/font_caps_test.exe"
+& re/font_caps_test.exe [--face FEFont=src/res/fonts/EBGaramond-Medium.ttf ...] [font.xfn ...] [--sheet sheet.bmp]
 ```
 
 Game probes: see [debugging.md](debugging.md) (`tools/menu_probe.ps1`, `MOHRS_MENU_MOUSE_PROBE`). The isolated
