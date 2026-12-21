@@ -265,8 +265,25 @@ void ProjectionAspect(X86Context& ctx, uint8_t*) { game::ProjectionAspect(ctx); 
 void MovieScale(X86Context& ctx, uint8_t*) { game::MovieScale(ctx); }
 X86_EXTERN_FUNC(__imp__sub_000FC170);
 X86_FUNC(sub_000FC170) {
+    game::MovieStarted();
     __imp__sub_000FC170(ctx, base);
     game::MovieEnded();
+}
+// the movie player's skip callback (cdecl (movie player), al 0 stops the movie), passed by the level load
+// 0xA30B0: every movie skippable, the EA logo and Pearl Harbor too (their byte 0 is cleared at 0xA31B7), one press
+// skipping one movie (src/common/test_hooks.h)
+X86_EXTERN_FUNC(__imp__sub_000A2560);
+X86_FUNC(sub_000A2560) {
+    game::MovieSkippable(R32(ctx.esp + 4));
+    __imp__sub_000A2560(ctx, base);
+    game::MovieSkipPress(ctx);
+}
+// the rest of a level's load after its movie (cdecl (loading screen, show, ...)): the loading screen set up when a
+// skipped boot movie left it empty (src/common/test_hooks.h)
+X86_EXTERN_FUNC(__imp__sub_000A3020);
+X86_FUNC(sub_000A3020) {
+    game::BootLoadScreen(ctx, game::kDefaultLoadScreen);
+    __imp__sub_000A3020(ctx, base);
 }
 // the gameplay HUD's draw (docs/widescreen.md): its draws tagged for HUD Position and HUD Offset
 X86_EXTERN_FUNC(__imp__sub_0011B560);

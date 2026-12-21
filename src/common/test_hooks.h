@@ -20,6 +20,31 @@ void PickStartLevel(X86Context& ctx);
 // movies picked in the menus play.
 void SkipMovie(uint32_t key, uint32_t buffer, uint32_t size);
 
+// Skipping a playing movie with a button (docs/menus.md "Skipping movies"). The movie player calls its callback each
+// frame, which reads the skip actions 0x70 and 0x77 of every player when the player's byte 0 is set; the level load
+// clears that byte for the EA logo and the Pearl Harbor movie. At the callback's entry MovieSkippable sets it again
+// (player: the movie player, [esp+4]); after it, MovieSkipPress keeps the movie going (al 1) until an update without
+// a press has been seen: a press made before the movie (between two of them) shows up on its first update and does
+// not count, so one press skips one movie. MovieStarted at the movie player's entry.
+void MovieStarted();
+void MovieSkippable(uint32_t player);
+void MovieSkipPress(X86Context& ctx);
+
+// The loading screen after a skipped boot movie. Each level is a fresh start of the image; the main function sets up
+// its loading screen (picture, load bar, medal) only when another level launched it, since on a cold start the logo
+// or intro movie always outlasts the load. A skipped one leaves the rest of the load (cdecl (screen, show, ...)) with
+// nothing to draw, so the last movie frame stays up. At that function's entry, with show set, the load not done and
+// the screen not set up, BootLoadScreen sets it up as a launch does: setup(mode, level, language, 0), thiscall.
+struct LoadScreenSite {
+    uint32_t screen;   // the loading screen object; +8 the load bar, 0 until set up
+    uint32_t setup;    // its setup (thiscall (mode, level, language, 0)), which picks data\loading\*.xsh
+    uint32_t profile;  // the game state pointer: +0 language, +0x31664 mode, +0x31665 level
+    uint32_t state;    // the load's step, 5 when done
+};
+constexpr LoadScreenSite kDefaultLoadScreen{0x245F90, 0xFC7D0, 0x2447D8, 0x270128};
+constexpr LoadScreenSite kCoopLoadScreen{0x23E188, 0xF52E0, 0x23C9D0, 0x265298};
+void BootLoadScreen(X86Context& ctx, const LoadScreenSite& s);
+
 // 60 fps: the frame's end (default.xbe 0x13A90) waits until two vertical blanks have passed since the last frame, then
 // runs the game one fixed tick per blank passed. With fps60 a blank passed counts as two at both of its waiting
 // compares, so a frame is shown each blank and the game runs one tick a frame: the same speed, twice the frames, as

@@ -133,6 +133,9 @@ The end-of-level stats also show the mission time: how long the level took, paus
 Mission Timer (in the main menu's options and the pause screen's preferences) shows it in the top right corner
 while you play, and HUD Options > FPS Counter the frames a second in the top left corner.
 
+A or Start on a controller, or Enter or Space on the keyboard, skips the movie that is playing, the opening
+logos and movie at start included. One press skips one movie.
+
 Everything is also in settings.toml beside the executable, written on the first start. Some settings are only there:
 
   skip_intros = true            no EA logo and opening movie at start

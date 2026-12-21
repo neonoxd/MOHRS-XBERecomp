@@ -56,6 +56,39 @@ void SkipMovie(uint32_t key, uint32_t buffer, uint32_t size) {
     }
 }
 
+namespace {
+// an update without a press has been seen since the playing movie started, so a press now is one made during it
+bool g_skip_armed = false;
+}  // namespace
+
+void MovieStarted() { g_skip_armed = false; }
+
+void MovieSkippable(uint32_t player) { kernel::g_base[player] = 1; }
+
+void MovieSkipPress(X86Context& ctx) {
+    bool pressed = (ctx.eax & 0xFF) == 0;
+    if (!pressed) {
+        g_skip_armed = true;
+    } else if (!g_skip_armed) {
+        ctx.eax = (ctx.eax & ~0xFFu) | 1;
+    } else {
+        LOG_FIRST(32, "movies: skipped by a press");
+    }
+}
+
+void BootLoadScreen(X86Context& ctx, const LoadScreenSite& s) {
+    uint32_t screen = R32(ctx.esp + 4);
+    bool show = kernel::G<uint8_t>(ctx.esp + 8) != 0;
+    if (screen != s.screen || !show || R32(s.state) == 5 || R32(screen + 8) != 0) return;
+    uint32_t profile = R32(s.profile);
+    uint32_t mode = kernel::G<uint8_t>(profile + 0x31664), level = kernel::G<uint8_t>(profile + 0x31665);
+    LOG_FIRST(4, "movies: loading screen set up for the rest of %u_%u", mode, level);
+    uint32_t ecx = ctx.ecx;
+    ctx.ecx = screen;
+    kernel::CallGuest(ctx, s.setup, {mode, level, R32(profile), 0});
+    ctx.ecx = ecx;
+}
+
 void FrameWait(uint32_t& blanks) {
     if (Opt().unlocked_fps && blanks < 2) blanks = 2;
     else if (Opt().fps60 && blanks == 1) blanks = 2;

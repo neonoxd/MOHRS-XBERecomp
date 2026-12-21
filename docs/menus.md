@@ -831,6 +831,51 @@ or in widescreen the output's shape from 16:10 to 32:9, see [widescreen.md](wide
 `x = centre + (x - centre) * widen`, then into the object's space through the recorded render transforms. Points
 outside the picture hit nothing.
 
+## Skipping movies
+
+The movie player (default.xbe `0xFC170`, moh3rdc.xbe `0xF4C80`) calls a callback once a frame and stops the movie
+when it returns 0. The level load (`0xA30B0` / `0x96290`) passes `0xA2560` / `0x948A0`, which runs the input update
+and returns 0 when any player's action `0x70` (Start) or `0x77` (A) is set, but only when the movie player's byte 0
+is set. `0xFBD90` / `0xF48A0` sets it; for load kinds 1 and 2, the boot movies, the load clears it again (`0xA31B7` /
+`0x96397`), so on the console those cannot be skipped. Both actions have flags 2 (`0x1FF858 + id * 0xC`): set only
+on the update the button goes down.
+
+A cold start plays one boot movie while it loads the first level, picked in the main function (default.xbe `0x12440`,
+moh3rdc.xbe `0x12400`): kind 1, `legal_movie` (`data\1\1_16\logo.mad`: THX, EA Games, then the title) loading the
+front end, or with no saved profile kind 2, `legal_intro_movie` (`data\1\1_1\lv_1inlg.mad`: the same opening, then
+the Pearl Harbor intro) loading 1_1. The game opens each `.mpc` that `game.cfg` names as `.mad`.
+
+The callback's override (`src/game/hooks.cpp`, `src/coop/hooks.cpp`, bodies in `src/common/test_hooks.cpp`) sets
+byte 0 before running it, so every movie the load plays can be skipped. A press counts only after the callback has
+seen an update without one since the movie started (`MovieStarted` at the player's entry): a press made before the
+movie, during the load between two movies, shows up on its first update and is dropped, so one press skips one
+movie. Outside play the keyboard's Enter and Space press A (`src/common/mouse_keyboard.cpp`).
+
+After the movie the load finishes in `0xA3020` / `0x96200` (cdecl (loading screen, show, ...)), which draws the
+loading screen at `0x245F90` / `0x23E188` (`+0x14` the picture's path, `+8` the load bar, `+0xC` the medal) until the
+load's step (`0x270128` / `0x265298`) is 5. Each level is a fresh start of the image, and the main function sets the
+loading screen up (`0xFC7D0` / `0xF52E0`, thiscall (mode, level, language, 0): `data\loading\return.xsh` for the
+front end, `data\loading\<mode>\load<mode>_<level>.xsh` otherwise) only when another level launched it; on a cold
+start the boot movie outlasts the load. After a skip the rest of the load then has nothing to draw and the last movie
+frame stays up. The override of `0xA3020` / `0x96200` runs that setup first when show is set, the load is not done
+and `+8` is 0, with the mode, level and language from the game state (`[0x2447D8]` / `[0x23C9D0]`: `+0x31664`,
+`+0x31665`, `+0`). The main function frees the load bar and medal after the load (`0xFC6F0` / `0xF5200`).
+
+| | default.xbe | moh3rdc.xbe |
+|---|---:|---:|
+| Movie player (thiscall (file name, callback)) | `0xFC170` | `0xF4C80` |
+| Level load playing the movie | `0xA30B0` | `0x96290` |
+| Skip callback (cdecl (movie player), al 0 stops) | `0xA2560` | `0x948A0` |
+| Callback with a load step first (kinds 1 and 2) | `0xA2FE0` | `0x961C0` |
+| Byte 0 cleared for kinds 1 and 2 | `0xA31B7` | `0x96397` |
+| Skip actions, start and A | `0x70`, `0x77` | `0x70`, `0x77` |
+| Rest of the load after the movie | `0xA3020` | `0x96200` |
+| Loading screen object, its setup | `0x245F90`, `0xFC7D0` | `0x23E188`, `0xF52E0` |
+| Setup on a launch from another level | `0x1255F` | `0x1251F` |
+
+The movies the menus play (historical and letters movies, `0x11D7E0` / `0x11D8E0`, co-op `0x117C10` / `0x117D10`)
+pass a callback (default.xbe `0x1250A0`) that always reads the same two actions; it is left alone.
+
 ## Tests
 
 `tests/options_package_test.cpp` needs the archives' `.fng` files from your copy of the game:
