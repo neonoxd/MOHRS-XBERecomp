@@ -96,6 +96,23 @@ elease\MOHRS.exe
 
 `tests/hitch_test.cpp` runs the recorder with a faked kernel.
 
+## Audio underruns
+
+If you hear a pop, check `logs\mohrs.log` near that time for `audio: output starved`. Release builds log this
+without `XBE_LOG_INFO`. A short pass means XAudio2 requested more data immediately. The line gives the new queue
+target and the number of short passes observed when recovery began. The target starts at 30 ms, grows by 10 ms
+per short pass up to 100 ms and resets when the device reopens.
+
+The game refills a 50 ms six-channel buffer every 10 ms. At 48 kHz it writes 960 frames beyond the host's
+256-frame write cursor lead. Two 480-frame reads fit in those 1,216 frames. To give the writer time to refill
+during recovery, the mixer waits at least 14 ms from submitting the first block to starting the third.
+
+| Function | default.xbe | moh3rdc.xbe |
+|---|---|---|
+| Create the looping buffer | `0x154D10` | `0x14E0E0` |
+| Audio thread | `0x1550E0` | `0x14E4B0` |
+| Refill from the write cursor | `0x154FB0` | `0x14E380` |
+
 ## Threads that ran one at a time on the Xbox
 
 Guest threads run on host threads at once, where the Xbox's one CPU switched between them. Code that relied on no

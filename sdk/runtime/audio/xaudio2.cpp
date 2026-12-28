@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "audio/audio.h"
+#include "audio/output_queue.h"
 #include "core/hitch.h"
 #include "core/log.h"
 
@@ -43,11 +44,27 @@ std::atomic<bool> g_mode_changed{false};
 // XAudio2 stops for good once its device goes (unplugged, an HDMI display changing mode)
 struct DeviceWatch : IXAudio2EngineCallback {
     std::atomic<bool> lost{false};
-    void STDMETHODCALLTYPE OnProcessingPassStart() override {}
-    void STDMETHODCALLTYPE OnProcessingPassEnd() override {}
-    void STDMETHODCALLTYPE OnCriticalError(HRESULT) override { lost = true; }
+    void STDMETHODCALLTYPE OnProcessingPassStart() noexcept override {}
+    void STDMETHODCALLTYPE OnProcessingPassEnd() noexcept override {}
+    void STDMETHODCALLTYPE OnCriticalError(HRESULT) noexcept override { lost = true; }
 };
 DeviceWatch g_device;
+
+// A dry pass can happen entirely inside render(), before the next GetState.
+// The XAudio2 thread only signals it. The mixer thread handles queue changes.
+struct VoiceWatch : IXAudio2VoiceCallback {
+    std::atomic<uint32_t> short_passes{0};
+    void STDMETHODCALLTYPE OnVoiceProcessingPassStart(UINT32 bytes) noexcept override {
+        if (bytes) short_passes.fetch_add(1, std::memory_order_relaxed);
+    }
+    void STDMETHODCALLTYPE OnVoiceProcessingPassEnd() noexcept override {}
+    void STDMETHODCALLTYPE OnStreamEnd() noexcept override {}
+    void STDMETHODCALLTYPE OnBufferStart(void*) noexcept override {}
+    void STDMETHODCALLTYPE OnBufferEnd(void*) noexcept override {}
+    void STDMETHODCALLTYPE OnLoopEnd(void*) noexcept override {}
+    void STDMETHODCALLTYPE OnVoiceError(void*, HRESULT) noexcept override { g_device.lost = true; }
+};
+VoiceWatch g_voice;
 
 constexpr uint32_t kFrames = kRate / 100;  // 10 ms
 constexpr uint32_t kRetryBlocks = 100;     // a second between tries to open a device
@@ -171,12 +188,13 @@ void Close(Output& out) {
 
 std::optional<Output> Open() {
     g_device.lost = false;
+    g_voice.short_passes = 0;
     Output out;
     WAVEFORMATEXTENSIBLE wf = MixFormat();
     bool ok = SUCCEEDED(XAudio2Create(&out.xa, 0, XAUDIO2_DEFAULT_PROCESSOR));
     ok = ok && SUCCEEDED(out.xa->RegisterForCallbacks(&g_device));
     ok = ok && SUCCEEDED(out.xa->CreateMasteringVoice(&out.master));
-    ok = ok && SUCCEEDED(out.xa->CreateSourceVoice(&out.voice, &wf.Format));
+    ok = ok && SUCCEEDED(out.xa->CreateSourceVoice(&out.voice, &wf.Format, 0, XAUDIO2_DEFAULT_FREQ_RATIO, &g_voice));
     if (!ok) {
         Close(out);
         return std::nullopt;
@@ -199,35 +217,41 @@ void RenderUnheard(const std::function<void(float*, uint32_t)>& render) {
 }
 
 void Pump(Output& out, const std::function<void(float*, uint32_t)>& render) {
-    out.voice->Start();
-    constexpr uint32_t kMinQueued = 3;
-    constexpr uint32_t kMaxQueued = 10;
     // one slot more than can be queued, so the one rendered is never one XAudio2 still reads
-    constexpr uint32_t kSlots = kMaxQueued + 1;
+    constexpr uint32_t kSlots = OutputQueue::kMax + 1;
     std::vector<float> bufs(kSlots * kFrames * kChannels);
-    uint32_t depth = kMinQueued;
-    for (uint32_t n = 0;;) {
-        if (g_device.lost) return;
+    OutputQueue queue;
+    uint32_t slot = 0;
+    bool started = false;
+    while (!g_device.lost) {
         if (g_mode_changed.exchange(false)) ApplyMatrix(out);
         XAUDIO2_VOICE_STATE st;
         out.voice->GetState(&st, XAUDIO2_VOICE_NOSAMPLESPLAYED);
-        // a starved voice crackles: queue one buffer more each time, up to kMaxQueued
-        if (n && !st.BuffersQueued && depth < kMaxQueued) {
-            depth++;
-            LOGI("audio: output starved, queueing %u ms", depth * 10);
+        uint32_t short_passes = g_voice.short_passes.exchange(0, std::memory_order_relaxed);
+        if (started && queue.Observe(st.BuffersQueued, short_passes)) {
+            LOGR("audio: output starved, queueing %u ms (short passes %u)", queue.Depth() * 10, short_passes);
         }
-        if (st.BuffersQueued >= depth) {
-            Sleep(2);
+        if (!queue.Ready(st.BuffersQueued, OutputQueue::Clock::now())) {
+            Sleep(st.BuffersQueued >= queue.Depth() ? 2 : 1);
             continue;
         }
-        float* b = &bufs[(n % kSlots) * kFrames * kChannels];
+        float* b = &bufs[slot * kFrames * kChannels];
         render(b, kFrames);
         XAUDIO2_BUFFER xb{};
         xb.AudioBytes = kFrames * kChannels * sizeof(float);
         xb.pAudioData = reinterpret_cast<const BYTE*>(b);
-        out.voice->SubmitSourceBuffer(&xb);
-        n++;  // only a submitted buffer takes a slot, XAudio2 still reads the queued ones
+        if (FAILED(out.voice->SubmitSourceBuffer(&xb))) break;
+        queue.Submitted(OutputQueue::Clock::now());
+        slot = (slot + 1) % kSlots;
+        // Prime the voice before the first processing pass.
+        if (!started && st.BuffersQueued + 1 == OutputQueue::kInitial) {
+            if (FAILED(out.voice->Start())) break;
+            started = true;
+        }
     }
+    // Keep the submitted storage alive until the voice is gone.
+    out.voice->DestroyVoice();
+    out.voice = nullptr;
 }
 
 }  // namespace
