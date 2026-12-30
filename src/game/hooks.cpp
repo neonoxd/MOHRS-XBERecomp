@@ -285,6 +285,15 @@ X86_FUNC(sub_000A3020) {
     game::BootLoadScreen(ctx, game::kDefaultLoadScreen);
     __imp__sub_000A3020(ctx, base);
 }
+// The loading picture only, with and without the progress bar. Other sprites use the same renderer.
+X86_EXTERN_FUNC(__imp__sub_000B6DD0);
+X86_FUNC(sub_000B6DD0) {
+    uint32_t caller = R32(ctx.esp);
+    if (caller == 0xFCBA2 || caller == 0xFD090)
+        game::DrawLoadingPicture(ctx, base, __imp__sub_000B6DD0);
+    else
+        __imp__sub_000B6DD0(ctx, base);
+}
 // the gameplay HUD's draw (docs/widescreen.md): its draws tagged for HUD Position and HUD Offset
 X86_EXTERN_FUNC(__imp__sub_0011B560);
 X86_FUNC(sub_0011B560) { game::DrawHud(ctx, base, __imp__sub_0011B560); }

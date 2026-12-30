@@ -13,6 +13,7 @@
 #include "app/app.h"
 #include "common/feng.h"
 #include "common/fov.h"
+#include "common/hud_art.h"
 #include "common/options.h"
 #include "gpu/ext.h"
 #include "gpu/shaders.h"
@@ -142,7 +143,7 @@ public:
     // a texture with an opaque black border: a full screen mask like the sniper scope's, whose corners are on the
     // screen's edges; drawn in texture mode its middle keeps its shape and the border fills the sides
     void Decoded(const gpu::TextureDesc& d, const gpu::FormatInfo& f, uint32_t face, uint32_t level,
-                 const std::vector<uint8_t>& px, uint32_t pitch, uint8_t& flags) override {
+                 std::vector<uint8_t>& px, uint32_t pitch, uint8_t& flags) override {
         if (face || level || f.host != gpu::Host::BGRA8 || d.width < 16 || d.height < 16) return;
         auto black = [&](uint32_t x, uint32_t y) {
             const uint8_t* t = px.data() + size_t(y) * pitch + size_t(x) * 4;
@@ -153,6 +154,7 @@ public:
         for (uint32_t y = 0; y < d.height; y++)
             if (!black(0, y) || !black(d.width - 1, y)) return;
         flags |= kMaskTexture;
+        if (d.format == 0x0B && d.width == 256 && d.height == 256) CleanScopeMask(px.data(), pitch);
     }
 
     void Sampled(const gpu::TextureDesc& d, const gpu::TargetBase* t, uint8_t flags, gpu::TexInfo&) override {
@@ -288,6 +290,26 @@ void MovieScale(X86Context& ctx) {
 void MovieEnded() { g_movie = 0; }
 
 void StartWidescreen() { gpu::SetExtension(std::make_unique<Hud>()); }
+
+void DrawLoadingPicture(X86Context& ctx, uint8_t* base, void (*original)(X86Context&, uint8_t*)) {
+    if (!app::Widescreen()) {
+        original(ctx, base);
+        return;
+    }
+    // Both callers pass the same 0..1 UV fan, uniform colour and z. Submit one triangle list in
+    // its place using the sprite renderer's own primitive table (index 3 = D3DPT_TRIANGLELIST).
+    uint32_t sp = ctx.esp;
+    uint32_t quad = kernel::R32(sp + 4);
+    auto triangles = LoadingPicture(G<LoadingVertex>(quad + 2 * sizeof(LoadingVertex)));
+    ctx.esp -= sizeof(triangles) + 16;
+    G<uint32_t>(ctx.esp) = kernel::R32(sp);
+    G<uint32_t>(ctx.esp + 4) = ctx.esp + 16;
+    G<uint32_t>(ctx.esp + 8) = uint32_t(triangles.size());
+    G<uint32_t>(ctx.esp + 12) = 3;
+    std::memcpy(base + ctx.esp + 16, triangles.data(), sizeof(triangles));
+    original(ctx, base);
+    ctx.esp = sp + 16;  // ret 12
+}
 
 void DrawHud(X86Context& ctx, uint8_t* base, void (*original)(X86Context&, uint8_t*)) {
     // the title's thread, which makes the draws: they carry the tag to the render thread with the rest of the state

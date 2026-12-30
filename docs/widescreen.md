@@ -26,6 +26,33 @@ setting changes; resizing a window does not change the shape, the picture is fit
 The squeeze leaves a vertex on the frame's left or right edge where it is, so full-width 2D quads (loading screens,
 the cinematic letterbox bars, fades) stay full width.
 
+### Loading pictures
+
+The mission name is part of the 1024x512 loading picture. The game draws the stars separately and clears a
+32x32 black square behind each on every update. Stretching the whole picture while squeezing the stars moves
+those squares over the ends of long names.
+
+`DrawLoadingPicture` intercepts the two picture calls to the sprite renderer. In widescreen it replaces the
+four-vertex fan with a triangle list. The upper sixth has seams at 1/16 and 15/16 of the width, both in black.
+The HUD shader squeezes the part between them with the stars and leaves the outer edges at the sides of the
+frame. The split runs through the black gap below the letters. The illustration below it and the separate
+progress bar keep their full width. At 4:3 the original fan is used.
+
+| | default.xbe | moh3rdc.xbe |
+|---|---|---|
+| Sprite renderer (thiscall, vertices, count, primitive) | `0xB6DD0` | `0xAB670` |
+| Picture call with progress bar | `0xFCB9D` | `0xF56AD` |
+| Picture call without progress bar | `0xFD08B` | `0xF5B9B` |
+| Bar and star updates | `0xFD280` | `0xF5D90` |
+
+### Sniper scope
+
+The 256x256 paletted scope mask has two faint horizontal lines in the clear aperture. At upload,
+`Hud::Decoded` checks the opaque black border and `CleanScopeMask` matches the alpha values across columns
+55 through 200. It clears the stray alpha on rows 124 and 131 (6 and 2), preserving the horizontal wire
+on rows 127 and 128, the vertical wire at column 129 and the feathered rim. This applies at every aspect
+ratio on both renderers. Only the decoded upload buffer changes.
+
 ### Pictures squeezed whole
 
 The name entry screens (`ProfileNameEntry`, `CoopProfileNameEntry`, `MPProfileNameEntry`, `SaveProfileKeyboard`,
@@ -170,9 +197,13 @@ cmd /c "tools\dev.bat clang++ -std=c++20 -Isrc tests/menu_pointer_test.cpp -o re
 & re/menu_pointer_test.exe
 cmd /c "tools\dev.bat clang++ -std=c++20 -Isrc -Isdk/runtime tests/hud_place_test.cpp -o re/hud_place_test.exe"
 & re/hud_place_test.exe
+cmd /c "tools\dev.bat clang++ -std=c++20 -Isrc tests/hud_art_test.cpp -o re/hud_art_test.exe"
+& re/hud_art_test.exe
 ```
 
 `movie_fit_test` checks the game's fit at 4:3 and, for each movie shape from 16:10 to 32:9, that the shape is kept,
 the movie stays inside the frame and fills its width or height. `menu_pointer_test` maps pointer positions at 4:3,
 16:9 and 21:9. `hud_place_test` checks `HudCenter` from 16:10 to 32:9: the middle kept for centre 0 and for a draw
 across it, edge 0 against the edges, and each offset step in or out, stopping at the other mode's place.
+`hud_art_test` checks the Midnight Raid title's proportions and clearance from the stars, full frame coverage
+from 4:3 to 32:9, and the scope cleanup on matching and nonmatching alpha patterns.

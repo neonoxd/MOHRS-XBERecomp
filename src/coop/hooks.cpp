@@ -260,6 +260,15 @@ X86_FUNC(sub_00096200) {
     game::BootLoadScreen(ctx, game::kCoopLoadScreen);
     __imp__sub_00096200(ctx, base);
 }
+// The loading picture only, default.xbe's 0xB6DD0.
+X86_EXTERN_FUNC(__imp__sub_000AB670);
+X86_FUNC(sub_000AB670) {
+    uint32_t caller = R32(ctx.esp);
+    if (caller == 0xF56B2 || caller == 0xF5BA0)
+        game::DrawLoadingPicture(ctx, base, __imp__sub_000AB670);
+    else
+        __imp__sub_000AB670(ctx, base);
+}
 // the gameplay HUD's draw (docs/widescreen.md), default.xbe's 0x11B560: its draws tagged for HUD Position and Offset
 X86_EXTERN_FUNC(__imp__sub_00115600);
 X86_FUNC(sub_00115600) { game::DrawHud(ctx, base, __imp__sub_00115600); }

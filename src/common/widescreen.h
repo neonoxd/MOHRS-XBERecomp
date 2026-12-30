@@ -33,6 +33,9 @@ void StartWidescreen();
 // an in-place reboot: the cameras and movies are gone with the machine
 void ResetWidescreenShapes();
 
+// The full-screen picture in the loading draws with and without the bar and stars.
+void DrawLoadingPicture(X86Context& ctx, uint8_t* base, void (*original)(X86Context&, uint8_t*));
+
 // HUD Offset's step: a fraction of the shown frame's width
 inline constexpr float kHudOffsetStep = 0.025f;
 inline constexpr uint32_t kHudOffsetMax = 10;
