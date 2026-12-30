@@ -10,6 +10,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -23,8 +24,8 @@ void Check(bool ok, const char* message) {
 
 using kernel::G;
 using kernel::R32;
-const game::BodyLayout& L = game::kDefaultBodies;
-constexpr uint32_t kDeactivate = 0x123456;  // the model vtable's +0x168 entry
+game::BodyLayout L;
+constexpr uint32_t kDeactivate = 0x123456;  // the model vtable's deactivate entry
 // the model vtable's draw entries: +0x68 shown, +0x64 in the view, +0x34 draw
 constexpr uint32_t kShown = 0x123460, kInView = 0x123470, kDraw = 0x123480;
 constexpr uint32_t kView = 0x5E0000;
@@ -106,9 +107,15 @@ void LeaveWorld(uint32_t m) {
     if (*at == m) *at = R32(m + 0x1C);
 }
 
+std::unordered_map<uint32_t, uint32_t> blocks;
+uint32_t next_block;
+bool fail_alloc;
 void Level(int32_t limit) {
+    blocks.clear();
+    next_block = 0x5F0000;
+    fail_alloc = false;
     std::fill(memory.begin(), memory.end(), uint8_t(0));
-    G<uint32_t>(L.model_vtable + 0x168) = kDeactivate;
+    G<uint32_t>(L.model_vtable + L.deactivate) = kDeactivate;
     G<uint32_t>(L.model_vtable + 0x68) = kShown;
     G<uint32_t>(L.model_vtable + 0x64) = kInView;
     G<uint32_t>(L.model_vtable + 0x34) = kDraw;
@@ -136,6 +143,8 @@ void ShapeBack() {
 }
 // the shape pool made with `number`, `left` of them free
 void Shapes(uint32_t number, uint32_t left) {
+    G<uint32_t>(L.shape_pool + 4) = 0x18;
+    G<uint32_t>(L.shape_pool + 0x14) = 0x580000;
     G<uint32_t>(L.shape_pool + 8) = number;
     G<uint32_t>(L.shape_pool + 0xC) = number - left;
 }
@@ -182,11 +191,13 @@ uint32_t CallGuest(X86Context& ctx, uint32_t fn, const uint32_t* args, size_t co
         deleted.push_back(ctx.ecx);
     } else if (fn == L.free_shape) {
         Check(count == 1, "the shape's free takes the shape");
+        Check(!blocks.count(args[0]), "only pooled shapes go back to the level");
         shapes.push_back(args[0]);
         ShapeBack();
     } else if (fn == kDeactivate) {
         deactivated.push_back(ctx.ecx);
         if (R32(ctx.ecx + 0x118)) {  // the deactivation gives the shapes back
+            Check(!blocks.count(R32(ctx.ecx + 0x118)), "private shape detached before deactivation");
             G<uint32_t>(ctx.ecx + 0x118) = 0;
             ShapeBack();
         }
@@ -204,14 +215,22 @@ uint32_t CallGuest(X86Context& ctx, uint32_t fn, const uint32_t* args, size_t co
 }
 }  // namespace kernel
 namespace mem {
-// one block for the body brain, at 0x5F0000
-uint32_t g_block = 0, g_block_size = 0;
-uint32_t AllocSystem(uint32_t size, uint32_t) {
-    g_block = 0x5F0000;
-    g_block_size = size;
-    return g_block;
+uint32_t AllocContiguous(uint32_t, uint32_t, uint32_t, uint32_t) {
+    Check(false, "body data needs only system memory");
+    return 0;
 }
-uint32_t AllocationSize(uint32_t va) { return va == g_block ? g_block_size : 0; }
+uint32_t AllocSystem(uint32_t size, uint32_t) {
+    if (fail_alloc) return 0;
+    uint32_t block = next_block;
+    next_block += size;
+    Check(next_block <= memory.size(), "test allocator has room");
+    blocks[block] = size;
+    return block;
+}
+void FreeSystem(uint32_t va) {
+    Check(blocks.erase(va) == 1, "private shape freed once");
+}
+uint32_t AllocationSize(uint32_t va) { return blocks.count(va) ? blocks.at(va) : 0; }
 }  // namespace mem
 namespace logx { void Write(Level, const char*, ...) {} }
 namespace game {
@@ -221,7 +240,8 @@ Options& Opt() {
 }
 }  // namespace game
 
-int main() {
+void TestBodies(const game::BodyLayout& layout) {
+    L = layout;
     X86Context ctx{};
     game::Options& o = game::Opt();
 
@@ -231,6 +251,7 @@ int main() {
     Check(game::ModelPoolCount(L.model_pool + 0x20, 5, L) == 5, "the other pools keep their count");
 
     // off: nothing changes
+    o.keep_bodies = false;
     Level(4);
     Spawn(0);
     Die(0);
@@ -257,16 +278,22 @@ int main() {
     ctx.esi = Model(1);
     Check(!game::KeepBodyInWorld(ctx, L), "a living soldier's released model leaves");
     ctx.esi = Record(0);
+    for (uint32_t i = 0; i < 0x50; i++) G<uint8_t>(Model(0) + 0x2300 + i) = uint8_t(i + 1);
     Check(game::KeepBodyModel(ctx, L) && freed.empty(), "the record goes, its model stays");
     Check(!InWorld(Model(0)) && InWorld(Model(1)), "the body leaves the world");
     {
         uint32_t m = Model(0);
-        Check(deleted.size() == 2 && deleted[0] == m + 0x2000 && deleted[1] == m + 0x2100 && shapes.size() == 1 &&
-                  shapes[0] == m + 0x2200,
-              "the body's collision objects and its first shape go back to their pools");
+        Check(deleted.size() == 2 && deleted[0] == m + 0x2000 && deleted[1] == m + 0x2100 && shapes.size() == 2 &&
+                  shapes[0] == m + 0x2200 && shapes[1] == m + 0x2300,
+              "both collision objects and both shapes go back to their pools");
         Check(!R32(m + 0x110) && !R32(m + 0x114) && !R32(m + 0x11C) && !R32(m + 0x128),
               "and the body points at none of them");
-        Check(R32(m + 0x118) == m + 0x2300, "the shape the shadow reads stays");
+        uint32_t copy = R32(m + 0x118);
+        Check(mem::AllocationSize(copy) == 0x50, "private shape for the view test and shadow");
+        for (uint32_t i = 0; i < 0x50; i++) {
+            G<uint8_t>(m + 0x2300 + i) = 0;
+            Check(G<uint8_t>(copy + i) == i + 1, "the shadow keeps its data when the level reuses the slot");
+        }
     }
     uint32_t brain = R32(Model(0) + 0x120);
     Check(brain && R32(brain) == 0 && R32(brain + 0x20) == 0 && R32(brain + 0x24) == 0xFFFFFFFFu,
@@ -370,41 +397,49 @@ int main() {
     game::ForgetBodies();
     scripts.clear();
     Weapon(0, 0);
-    game::BodiesAfterLoad();
-    game::KeepBodiesPass(ctx, L);
+    game::BodiesAfterLoad(ctx, L);
     Check(scripts.size() == 1 && scripts[0] == gun, "after a load the bodies' weapons' scripts are released");
 
-    // the shape pool keeps two for each soldier the level allows and the margin: limit 4, so 24 kept back
-    {
-        Level(4);
-        uint32_t reserve = 2 * 4 + game::kShapeMargin;
-        Shapes(100, reserve + 1);
-        Spawn(0);
-        Die(0);
-        ctx.esi = Record(0);
-        Check(game::KeepBodyModel(ctx, L) && ShapesLeft() == reserve + 2, "a body is kept while shapes are left");
-        G<uint32_t>(L.shape_pool + 0xC) += 4;  // the level's own objects take some
-        game::KeepBodiesPass(ctx, L);
-        Check(freed.size() == 1 && freed[0] == Model(0) && ShapesLeft() == reserve - 1,
-              "the pass frees the oldest body for the level's shapes, until none is left");
-        Spawn(1);
-        Die(1);
-        ctx.esi = Record(1);
-        Check(game::KeepBodyModel(ctx, L) && ShapesLeft() == reserve, "kept when giving back one reaches the reserve");
-        game::KeepBodiesPass(ctx, L);
-        Check(freed.size() == 1, "the pass leaves the bodies alone at the reserve");
-        Spawn(2);
-        Die(2);
-        G<uint32_t>(L.shape_pool + 0xC) += 3;  // reserve - 3 left; freeing body 1 gives 1, keeping body 2 1
-        ctx.esi = Record(2);
-        Check(!game::KeepBodyModel(ctx, L) && freed.size() == 2 && freed[1] == Model(1),
-              "too few shapes even with the oldest freed: the body goes as in the game");
-        Shapes(0, 0);  // a pool not made: no limit
-        Spawn(3);
-        Die(3);
-        ctx.esi = Record(3);
-        Check(game::KeepBodyModel(ctx, L), "no shape pool number: kept");
+    // A full pool has enough for the next spawn as soon as the dead soldier leaves, before another pass.
+    Level(15);
+    Shapes(450, 0);
+    Spawn(0);
+    Die(0);
+    ctx.esi = Record(0);
+    fail_alloc = true;
+    Check(!game::KeepBodyModel(ctx, L) && InWorld(Model(0)) && shapes.empty() && R32(Model(0) + 0x118),
+          "no memory for a copy leaves the whole model to the record destroy");
+    fail_alloc = false;
+    Check(game::KeepBodyModel(ctx, L) && ShapesLeft() == 2, "two shapes immediately available for a spawn");
+    uint32_t copy = R32(Model(0) + 0x118);
+    game::BodiesShutdown(ctx, L, true);
+    Check(!mem::AllocationSize(copy) && !R32(Model(0) + 0x118) && ShapesLeft() == 2,
+          "shutdown frees the copy without returning it to the level");
+    game::BodiesShutdown(ctx, L, false);
+
+    // Guadalcanal dump: 128 kept bodies each holding one of 450 shapes, none left for a rifleman.
+    Level(15);
+    Shapes(450, 0);
+    for (uint32_t i = 0; i < L.spare; i++) {
+        Spawn(i);
+        Die(i);
+        LeaveWorld(Model(i));
+        G<uint32_t>(Model(i) + 0x120) = 0x5E1000;
+        G<uint32_t>(0x5E1000 + 0x24) = 0xFFFFFFFFu;
+        for (uint32_t at : {0x110u, 0x114u, 0x11Cu, 0x128u}) G<uint32_t>(Model(i) + at) = 0;
+        uint32_t shape = R32(L.shape_pool + 0x14) + (449 - i) * 0x60;
+        G<uint32_t>(Model(i) + 0x118) = shape;
+        G<uint32_t>(shape + 0x4C) = i + 1;
     }
+    game::BodiesAfterLoad(ctx, L);
+    Check(ShapesLeft() == L.spare && shapes.size() == L.spare && freed.empty(), "old save releases all pooled shapes");
+    for (uint32_t i = 0; i < L.spare; i++)
+        Check(R32(R32(Model(i) + 0x118) + 0x4C) == i + 1, "each body retains its own shape");
+    game::BodiesAfterLoad(ctx, L);
+    Check(ShapesLeft() == L.spare && blocks.size() == L.spare, "loading private copies again leaves both pools alone");
+    game::BodiesShutdown(ctx, L, true);
+    Check(ShapesLeft() == L.spare && blocks.empty(), "all restored copies freed exactly once");
+    game::BodiesShutdown(ctx, L, false);
 
     // no spares (the larger pool could not be had): the game's way
     Level(4);
@@ -454,8 +489,7 @@ int main() {
     game::KeepBodyModel(ctx, L);         // the body brain
     game::ForgetBodies();                // the host's list lost with the load
     G<uint32_t>(Model(2) + 0x120) = 0;  // alive (team 7): a model before its brain is set
-    game::BodiesAfterLoad();
-    game::KeepBodiesPass(ctx, L);
+    game::BodiesAfterLoad(ctx, L);
     DrawWorld(ctx);
     Check(drawn.size() == 1 && drawn[0] == Model(0), "after a load the body is drawn again");
     o.keep_bodies = false;
@@ -474,13 +508,14 @@ int main() {
     Check(freed.empty(), "kept while the pool has room");
     game::ForgetBodies();
     G<uint32_t>(L.part_pool) = L.part_count;
-    game::BodiesAfterLoad();
-    game::KeepBodiesPass(ctx, L);
+    game::BodiesAfterLoad(ctx, L);
     Check(freed.size() == 1 && freed[0] == Model(0), "after loading such a save the body holding parts is freed");
     DrawWorld(ctx);
     Check(drawn.empty(), "and not drawn");
+}
 
-    std::puts("keep bodies: living soldiers with no team left alone, fade off, kept past its record out of the world and drawn, off the watch list, collision "
-              "freed, weapon scripts released, spares, added part slots and the shape reserve never exceeded, shutdown, off and "
-              "quick load");
+int main() {
+    TestBodies(game::kDefaultBodies);
+    TestBodies(game::kCoopBodies);
+    std::puts("Keep Bodies passed for single player and co-op");
 }

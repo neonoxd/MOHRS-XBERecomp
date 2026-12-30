@@ -1,7 +1,7 @@
 #include "common/keep_bodies.h"
 
 #include <algorithm>
-#include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <vector>
 
@@ -9,6 +9,7 @@
 #include "common/options.h"
 #include "core/log.h"
 #include "kernel/kernel.h"
+#include "kernel/memory.h"
 
 using kernel::G;
 using kernel::R32;
@@ -23,7 +24,6 @@ struct Kept {
 };
 std::deque<Kept> g_bodies;      // kept models, oldest first; the game thread only
 uint32_t g_parts = 0;           // the part pool's objects the bodies hold
-bool g_loaded = false;          // a quick load since the last pass
 bool g_shutdown = false;        // the level is shutting down
 
 // an AI soldier record with hit points left (+0x14)
@@ -114,10 +114,31 @@ void LeaveWatchList(X86Context& ctx, uint32_t model, const BodyLayout& l) {
     if (OnWatchList(entry, l)) kernel::CallGuest(ctx, l.watch_leave, {entry});
 }
 
-// A body's collision objects back to their pools, as the model's deactivation does (default.xbe 0xE4CB0): both from a
-// pool of 50 (+0x114, +0x11C, deleted), which a model's start (0xE8CE0) takes two from and crashes with none left, and
-// one of its two shapes from a pool of 450 (+0x110). The other shape (+0x118) stays: the draw's shadow copies it
-// (0xB5E20 through vtable +0x44 with 3), and the view test uses it. Out of the world nothing collides with a body.
+// The shadow (0xB5E20) and view test still read +0x118. Keep a private copy of the shape, without the
+// pool's free-list link. Level objects can take the remaining shapes between two deferred-delete passes,
+// then a soldier spawn writes through a null shape (0xE9021 / 0xE106B).
+constexpr uint32_t kShapeSize = 0x50;
+uint32_t CopyShape(uint32_t model) {
+    uint32_t shape = R32(model + 0x118);
+    if (!shape) return 0;
+    uint32_t copy = mem::AllocSystem(kShapeSize);
+    if (copy) std::memcpy(kernel::HostPtr(copy), kernel::HostPtr(shape), kShapeSize);
+    return copy;
+}
+
+// A quick save from before the copies can still have +0x118 pointing into the level pool. Its stride is
+// in words (+4), including the link and alignment padding.
+bool PoolShape(uint32_t shape, const BodyLayout& l) {
+    return shape && shape - R32(l.shape_pool + 0x14) < R32(l.shape_pool + 4) * 4 * R32(l.shape_pool + 8);
+}
+
+void ReplaceShape(X86Context& ctx, uint32_t model, uint32_t copy, const BodyLayout& l) {
+    uint32_t shape = R32(model + 0x118);
+    G<uint32_t>(model + 0x118) = copy;
+    kernel::CallGuest(ctx, l.free_shape, {shape});
+}
+
+// After world removal, return the collision objects and first shape as deactivation does (0xE4CB0).
 void FreeCollision(X86Context& ctx, uint32_t model, const BodyLayout& l) {
     uint32_t first = R32(model + 0x114);
     for (uint32_t at : {0x114u, 0x11Cu}) {
@@ -168,6 +189,12 @@ uint32_t ReleaseWeaponScripts(X86Context& ctx, uint32_t model, const BodyLayout&
 // as the record destroy does: out of the world, deactivated, back to the pool
 void FreeBody(X86Context& ctx, uint32_t model, const BodyLayout& l) {
     ThisCall(ctx, l.leave_world, l.world, {model});
+    // Deactivation returns any non-null +0x118 to the level pool. Detach our copy first.
+    uint32_t shape = R32(model + 0x118);
+    if (shape && !PoolShape(shape, l)) {
+        G<uint32_t>(model + 0x118) = 0;
+        mem::FreeSystem(shape);
+    }
     ThisCall(ctx, R32(R32(model) + l.deactivate), model, {});
     ThisCall(ctx, l.free_model, l.factory, {model});
 }
@@ -179,42 +206,10 @@ void FreeOldest(X86Context& ctx, const BodyLayout& l) {
     if (Body(kept.model, l)) FreeBody(ctx, kept.model, l);
 }
 
-// The shapes left in the level's shape pool, or kNoShapeLimit for a pool not made (no number).
-constexpr uint32_t kNoShapeLimit = 0xFFFFFFFFu;
-uint32_t ShapesLeft(const BodyLayout& l) {
-    int32_t number = int32_t(R32(l.shape_pool + 8)), taken = int32_t(R32(l.shape_pool + 0xC));
-    if (number <= 0) return kNoShapeLimit;
-    return taken < number ? uint32_t(number - taken) : 0;
-}
-
-// two for each soldier the level allows (15 when unset), and the margin for the level's own objects
-uint32_t ShapeReserve(const BodyLayout& l) {
-    int32_t limit = int32_t(R32(l.limit));
-    if (limit <= 0) limit = 15;
-    return 2 * uint32_t(std::min(limit, 64)) + kShapeMargin;
-}
-
-// fewer shapes than the reserve would be left, with `back` more given back
-bool ShapesLow(const BodyLayout& l, uint32_t back) {
-    uint32_t left = ShapesLeft(l);
-    return left != kNoShapeLimit && left + back < ShapeReserve(l);
-}
-
-// The bodies within the spare models, the part pool's added slots and the shape pool's reserve (with `shapes` of
-// them about to be given back), the oldest freed first. A freed body gives its shape back at its deactivation.
-void Trim(X86Context& ctx, const BodyLayout& l, size_t models, uint32_t parts, uint32_t shapes) {
-    uint32_t for_shapes = 0;
-    while (!g_bodies.empty()) {
-        bool room = g_bodies.size() + models <= Spare(l) && g_parts + parts <= SpareParts(l);
-        bool low = ShapesLow(l, shapes);
-        if (room && !low) break;
-        if (room) for_shapes++;
+// Free the oldest bodies until the models and parts fit in the extra slots.
+void Trim(X86Context& ctx, const BodyLayout& l, size_t models, uint32_t parts) {
+    while (!g_bodies.empty() && (g_bodies.size() + models > Spare(l) || g_parts + parts > SpareParts(l)))
         FreeOldest(ctx, l);
-    }
-    static uint32_t logged = 0;
-    if (for_shapes && logged++ < 8)
-        LOGR("keep bodies: %u bodies freed for the level's shapes (%u left, %u kept back)", for_shapes,
-             ShapesLeft(l), ShapeReserve(l));
 }
 
 // after a quick load: the bodies in the model pool, the dead soldier models in use with the body brain (a save from
@@ -223,16 +218,25 @@ void FindBodies(X86Context& ctx, const BodyLayout& l) {
     g_bodies.clear();
     g_parts = 0;
     uint32_t count = R32(l.model_pool), step = R32(l.model_pool + 0xC) + 0x10, slots = R32(l.model_pool + 0x10);
+    size_t found = 0;
     for (uint32_t i = 0; slots && i < count && i < 4096; i++) {
         uint32_t slot = slots + i * step, model = slot + 0x10;  // the soldier allocation (0xCB9D0) puts it there
         if (R32(slot + 8) && R32(slot + 4) == model + 0x3C && Body(model, l)) {
+            found++;
+            if (PoolShape(R32(model + 0x118), l)) {
+                uint32_t copy = CopyShape(model);
+                if (!copy) {
+                    FreeBody(ctx, model, l);
+                    continue;
+                }
+                ReplaceShape(ctx, model, copy, l);
+            }
             uint32_t parts = Parts(model, l);
             g_bodies.push_back({model, parts});
             g_parts += parts;
         }
     }
-    size_t found = g_bodies.size();
-    Trim(ctx, l, 0, 0, 0);
+    Trim(ctx, l, 0, 0);
     uint32_t scripts = 0;  // a save from before the weapons' scripts were released
     for (const Kept& kept : g_bodies) scripts += ReleaseWeaponScripts(ctx, kept.model, l);
     if (Opt().keep_bodies || found)
@@ -258,13 +262,14 @@ bool KeepBodyModel(X86Context& ctx, const BodyLayout& l) {
     uint32_t spare = Spare(l), parts = Parts(model, l), spare_parts = SpareParts(l);
     // a body may not hold the level's own parts: the next spawns would find none
     if (!spare || parts > spare_parts) return false;
-    // kept, it gives back one of its two shapes (+0x110, FreeCollision) instead of both
-    Trim(ctx, l, 1, parts, 1);
-    if (ShapesLow(l, 1)) return false;
+    uint32_t copy = CopyShape(model);
+    if (!copy) return false;
+    Trim(ctx, l, 1, parts);
     G<uint32_t>(model + 0x120) = NewBodyBrain();  // its own brain goes with the record
     LeaveWatchList(ctx, model, l);
     ThisCall(ctx, l.leave_world, l.world, {model});  // as the record destroy does; drawn by DrawBodies from now on
     FreeCollision(ctx, model, l);
+    ReplaceShape(ctx, model, copy, l);
     uint32_t scripts = ReleaseWeaponScripts(ctx, model, l);
     g_bodies.push_back({model, parts});
     g_parts += parts;
@@ -303,14 +308,8 @@ uint32_t ModelPoolCount(uint32_t pool, uint32_t count, const BodyLayout& l) {
 }
 
 void KeepBodiesPass(X86Context& ctx, const BodyLayout& l) {
-    if (g_loaded) {
-        g_loaded = false;
-        FindBodies(ctx, l);
-    }
     if (!Opt().keep_bodies)
         while (!g_bodies.empty()) FreeOldest(ctx, l);
-    else
-        Trim(ctx, l, 0, 0, 0);  // the level's own objects may have taken shapes since
 }
 
 void BodiesShutdown(X86Context& ctx, const BodyLayout& l, bool starting) {
@@ -325,13 +324,13 @@ void ForgetBodies() {
     g_shutdown = false;
 }
 
-void BodiesAfterLoad() { g_loaded = true; }
-
-void ResetKeptBodies() {
-    g_bodies.clear();
-    g_parts = 0;
-    g_loaded = false;
-    g_shutdown = false;
+void BodiesAfterLoad(const X86Context& ctx, const BodyLayout& l) {
+    // A script can spawn a soldier before the first deferred-delete pass. Recover the shapes now,
+    // with scratch registers so guest cleanup cannot change the restored frame's flags or SIMD state.
+    X86Context scratch = ctx;
+    FindBodies(scratch, l);
 }
+
+void ResetKeptBodies() { ForgetBodies(); }
 
 }  // namespace game

@@ -116,7 +116,7 @@ void QuickSaveFrame(X86Context& ctx, const void* site) {
         if (r != snapshot::Result::NotYet ||
             std::chrono::duration<double>(Clock::now() - pending_since).count() > kWaitSeconds) {
             pending = false;
-            if (r == snapshot::Result::Done) BodiesAfterLoad();
+            if (r == snapshot::Result::Done) BodiesAfterLoad(ctx, kDefaultBodies);
             Show(Explain(r, true));
         }
     }

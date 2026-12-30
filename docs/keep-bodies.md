@@ -33,7 +33,9 @@ models (`0x22E0` bytes each).
 | Soldier model allocation from the pool | `0xCB9D0` | `0xC0260` |
 | Level's soldier pools start (in the records start) | `0x4E690` | |
 | Collision object pool (`0x40` × 50: model `+0x114`, `+0x11C`), its take | `0x25EB68`, `0x4E550` | |
-| Shape pool (`0x50` × 450: model `+0x110`, `+0x118`), its take, its free (cdecl shape) | `0x25EB4C`, `0x4EAB0`, `0x4E570` | `0x256D7C`, , `0x518D0` |
+| Shape pool (`0x50` × 450: model `+0x110`, `+0x118`), its take, its free (cdecl shape) | `0x25EB4C`, `0x4EAB0`, `0x4E570` | `0x256D7C`, `0x51E10`, `0x518D0` |
+| Soldier model shape allocations | `0xE9009`, `0xE9082` | `0xE1053`, `0xE10CC` |
+| First write through the first shape (`+0x10`) | `0xE9021` | `0xE106B` |
 | Soldier model start (single player) | `0xE8CE0` | |
 | Model deactivate | `0xE4CB0` | `0xDCE40` |
 | Soldier model think, its AI controller update (model `+0x14D0`, vtable `+0x14`) | `0xE7970`, `0xE7BB9` | `0xDFA80`, `0xDFCC9` |
@@ -159,9 +161,11 @@ and freed as in the game.
   that point. Everything else of the destroy runs: the count, the record, the soldier's own brain and the watch go as
   in the game. Out of the world the body has no think, collision or hits, and the AI and scripts that walk the world
   do not find it.
-- Then, as the deactivation would, the body's collision objects (`+0x114`, `+0x11C`) and its first shape (`+0x110`)
-  go back to their pools and the model's pointers to them are cleared, so the level's soldiers find the collision
-  objects as in the game. The shape at `+0x118` stays for the shadow: one of the 450 for each body.
+- The body returns both collision objects (`+0x114`, `+0x11C`) and both shapes (`+0x110`, `+0x118`) to the level.
+  The view test and shadow read a private copy at `+0x118`. It holds the shape's 0x50 bytes in guest system
+  memory, excluding the free list link at `+0x50`. If allocation fails, the record destroy frees the model as usual.
+  When the body goes, the host clears `+0x118` and frees the copy before deactivation, since deactivation returns
+  any shape there to the level pool.
 - `[[hook]]` `DrawBodies` at the world's draw past its objects' loop (esi the world, ebp the view): each body is drawn
   with the world's own calls (`+0x68`, `+0x64` view, `+0x34` view). Nothing updates a body, so it keeps the pose it
   died in.
@@ -172,11 +176,6 @@ and freed as in the game.
   object that is a part in use with a script and is not in the world, so the bodies don't fill the level's script
   data pool. A weapon still in the world keeps its script. After a quick load the bodies found again have theirs
   destroyed too (a save from before this held them).
-- Each body holds one shape (`+0x118`) of the level's 450 (`0x25EB4C`, co-op `0x256D7C`: number `+8`, taken
-  `+0xC`). The oldest bodies are freed while fewer would be left than two for each soldier the level allows (15 when
-  unset) plus 16 for the level's own objects: when one more is kept (counting the `+0x110` it gives back) and at
-  each pass (the level's objects may have taken some). A body is not kept when there are still too few with no
-  bodies left to free. A pool with no number set has no such limit.
 - A body keeps its parts, so it is still drawn whole. Its parts are the part pool's slots in use that the model's
   words point into, each counted once. The parts all bodies hold never number more than the slots added to the part
   pool (the pool's number less 150), so the level's soldiers find the game's 150. A body with more parts than that is
@@ -187,10 +186,12 @@ and freed as in the game.
 - The level's shutdown frees every body before the game's own shutdown runs, and keeps none until it is done. A level's
   records start empties the list.
 - With the setting turned off, the next pass frees every body.
-- After a quick load the next pass finds the bodies again: the soldier pool's models in use (at the slot's `+0x10`,
-  the header pointing at its `+0x3C`) that are dead with a body brain (recognised by its bytes, so one an earlier
-  instance made still counts), with their parts counted again. Past the spares or the added part slots (a save whose
-  part pool has the game's count) the oldest are freed. The count is logged.
+- A quick load restores the private copies along with guest memory and its allocations. Before the first restored
+  frame runs, the host finds the bodies in the soldier pool by their slot headers, team and body brain. A body
+  whose `+0x118` still points into the level pool gets a private copy and returns the original shape immediately.
+  The pool starts at the pointer at `+0x14`, with the stride in words at `+4` and slot count at `+8`. If the copy
+  cannot be made, the model's deactivation returns the pooled shape. The host counts the parts again and frees
+  the oldest bodies that exceed the extra model or part slots.
 
 ## Tests
 
@@ -199,12 +200,11 @@ cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc -Isdk/r
 & re/keep_bodies_test.exe
 ```
 
-Covers the pool count, the setting off, a living soldier with no team left to the game, the fade, the model staying in the world until its record goes and then
-outliving it out of the world with the body brain, the body's AI controller off the watch list, its collision objects
-and first shape freed and the shadow's shape kept, its weapons' scripts destroyed (not a weapon in the world, not a
-living soldier's, and again after a quick load), the shape pool's reserve (a body kept down to it, the pass
-freeing the oldest when the level takes shapes, no body kept below it, no limit without a pool number), the bodies drawn from
-the world's draw only, the oldest body freed past the spares (registers put back), no spares, the shutdown, turning
-the setting off, finding the bodies in the pool after a quick load, the bodies' parts kept within the part pool's added
-slots, and the bodies of a save whose part pool has the game's count freed after its load. `MOHRS_CORPSE_TRACE=1` ([debugging.md](debugging.md)) logs soldier record destroys and
+The host test runs both layouts. It covers living soldiers with no team, fading, removal from the world and
+watch list, drawing, weapon scripts, model and part limits, shutdown, disabling the setting and quick loads.
+It checks that a body immediately returns two shapes even when the pool is full, the shadow copy survives
+slot reuse, and allocation failure leaves cleanup to the game. It also checks a full pool with 128 saved bodies
+(64 in the co-op layout), repeated restoration and freeing the copies.
+
+`MOHRS_CORPSE_TRACE=1` ([debugging.md](debugging.md)) logs soldier record destroys and
 model removals with their callers.

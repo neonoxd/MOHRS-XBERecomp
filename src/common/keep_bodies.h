@@ -22,9 +22,8 @@
 //   record, its brain and the soldier's place in the limit go at the game's own time), and its AI controller's entry
 //   leaves the projectile watch list, which the game sizes for the level's soldiers (15 nodes; a spawn with none left
 //   crashes) and walks apart from the world; the entry's removal at the body's free passes over it;
-// - the body's collision objects (+0x114, +0x11C) and one shape (+0x110) go back to their pools, as the model's
-//   deactivation does after the same world removal: the level's pool holds the collision objects for 25 soldiers
-//   (0x4E690), and a spawn with none left crashes. The shape at +0x118 stays for the draw's shadow.
+// - the body's collision objects (+0x114, +0x11C) and both shapes (+0x110, +0x118) go back to their pools. A
+//   private copy at +0x118 keeps the shadow and view test working without taking a shape from the level.
 // - the body keeps its parts (the attached objects, gun and part meshes from the level's object pool, 150 for the
 //   whole level: default.xbe 0x152370, moh3rdc.xbe 0x14B710). A soldier spawned with that pool empty gets none and
 //   stands in the bind pose with no AI, so the pool is made larger for the bodies too, and the parts the bodies hold
@@ -32,14 +31,10 @@
 //   +0x140, its data from the level's fixed script pool, 0x4C6F0) are destroyed as the part's free would: kept, they
 //   filled the pool and a spawn's weapon got no data block (crash at 0x49F4A). A weapon still in the world keeps its
 //   script: its collision handler (0xEF6B0) reads it without a test.
-// - each body keeps one shape (+0x118) of the level's 450, which the level's objects share; a soldier model's start
-//   (0xE8CE0) takes two and writes to them without a test. The oldest bodies are freed while fewer than two for each
-//   soldier the level allows plus kShapeMargin would be left, both when one more is kept and at each pass, and a
-//   body is not kept when that is still too few.
 // The soldier model pool is made larger by a number of spare models when the level's objects start (0xCB5E0 makes it
 // with the level's soldier limit), so live soldiers always find a model. The bodies are kept here, oldest first, never
 // more than the spare models: the oldest is freed before one more is kept. All are freed when the level shuts down.
-// After a quick load the next pass finds them again in the model pool.
+// A quick load finds them again in the model pool before the frame runs.
 #include <cstdint>
 
 #include "cpu/x86_context.h"
@@ -68,13 +63,10 @@ struct BodyLayout {
                             // the model pool, the object at slot +0x10
     uint32_t part_count;    // the game's number of objects in it
     uint32_t part_script;   // fastcall part: destroys the part's script (+0x140) and clears it, as the part's free
-    uint32_t shape_pool;    // the level's shape pool (0x50-byte shapes): number +8, taken +0xC
+    uint32_t shape_pool;    // the level's shape pool (0x50-byte shapes): stride in words +4, count +8, base +0x14
 };
 // the part pool's slots added for each spare model
 inline constexpr uint32_t kPartsPerBody = 4;
-// shapes left free besides two for each soldier the level allows: a soldier model's start takes two and writes to
-// them without a test, and the level's own objects take theirs from the same pool
-inline constexpr uint32_t kShapeMargin = 16;
 
 inline constexpr BodyLayout kDefaultBodies{0x25E9A0, 0x1E99A0, 0x270630, 0xFA3E0,  0x168,  0x270460, 0xCA7C0,
                                            0x270470, 128,      0x1FC7C0, 0x27D50, 0xD30,   0x4E570, 0x1E21A4,
@@ -101,8 +93,7 @@ bool OnWatchList(uint32_t entry, const BodyLayout& layout);
 // a game object pool's creation (thiscall pool, size, count, flags): the count to make it with (the soldier models
 // and the part pool get room for the bodies)
 uint32_t ModelPoolCount(uint32_t pool, uint32_t count, const BodyLayout& layout);
-// at the deferred-delete pass's start: bodies found again after a quick load; all freed with the setting off; the
-// oldest freed while the shape pool runs low
+// at the deferred-delete pass's start: all bodies freed with the setting off
 void KeepBodiesPass(X86Context& ctx, const BodyLayout& layout);
 // at the level's shutdown, before the world and the pools go: every body freed, and none kept until it is over
 void BodiesShutdown(X86Context& ctx, const BodyLayout& layout, bool starting);
@@ -110,7 +101,7 @@ void BodiesShutdown(X86Context& ctx, const BodyLayout& layout, bool starting);
 void ResetKeptBodies();
 // a level's records start: the bodies list is empty
 void ForgetBodies();
-// a quick load put back guest memory: the next pass finds the bodies again
-void BodiesAfterLoad();
+// after restoring guest memory, recover kept bodies and return any pooled shapes before the first spawn
+void BodiesAfterLoad(const X86Context& ctx, const BodyLayout& layout);
 
 }  // namespace game
