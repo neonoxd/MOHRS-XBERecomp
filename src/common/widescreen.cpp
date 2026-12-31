@@ -46,6 +46,7 @@ std::mutex g_aspects_lock;
 std::unordered_map<uint32_t, ViewShape> g_aspects;
 constexpr uint32_t kZAlways = 0x207;  // NV2A depth function
 constexpr uint32_t kHudTag = 0x48554431;  // State::tag of the gameplay HUD's draws ("HUD1")
+constexpr uint32_t kHudLeft = 0x4855444C, kHudRight = 0x48554452;
 constexpr uint32_t kWholeTag = 0x57484C31;  // State::tag of a menu picture squeezed edges and all ("WHL1")
 
 // FEng objects (name hash at +0x10) drawn edge to edge that other objects are placed over: the typewriter of the name
@@ -189,6 +190,12 @@ public:
         screen[1] = float(rt->gw) / 2;
         screen[2] = masked_ ? 1.0f : 0.0f;
         screen[3] = s.tag == kWholeTag ? 1.0f : 0.0f;
+        if (s.tag == kHudLeft || s.tag == kHudRight) {
+            float lo, hi;
+            if (DrawX(a, p, vsc, lo, hi))
+                PlaceSplitHud(screen, s.tag == kHudRight, lo, hi, float(rt->gw));
+            return;
+        }
         // the gameplay HUD's pieces placed by HUD Position and HUD Offset; the default (centre, 0) is the middle
         if (s.tag != kHudTag) return;
         bool edge = std::atomic_ref<bool>(Opt().hud_edge).load(std::memory_order_relaxed);
@@ -311,13 +318,15 @@ void DrawLoadingPicture(X86Context& ctx, uint8_t* base, void (*original)(X86Cont
     ctx.esp = sp + 16;  // ret 12
 }
 
-void DrawHud(X86Context& ctx, uint8_t* base, void (*original)(X86Context&, uint8_t*)) {
+void DrawHud(X86Context& ctx, uint8_t* base, void (*original)(X86Context&, uint8_t*), uint32_t view) {
     // the title's thread, which makes the draws: they carry the tag to the render thread with the rest of the state
     auto tag = [](uint32_t t) {
         std::lock_guard<d3d::DeviceLock> lock(d3d::Lock());
         d3d::State().tag = t;
     };
-    tag(kHudTag);
+    // The device viewport is already full frame. The game still has this player's HUD rectangle.
+    float x = G<float>(view), width = G<float>(view + 0x10);
+    tag(width == 320.0f ? (x == 0 ? kHudLeft : kHudRight) : kHudTag);
     original(ctx, base);
     tag(0);
 }

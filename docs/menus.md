@@ -582,6 +582,18 @@ docs/input.md). `MOHRS_PROMPTS=keys` or `=pad` shows one always. PC Options' key
 
 ### Menu buttons
 
+Two Player Campaign and Multiplayer use the same `MPJoin.fng` for every open slot. `menu::JoinPrompt` places
+the Enter keycap and a slash beside the green A button, keeping the surrounding localized lines. The A image
+has its own resource name (`JoinPadA.tga` in `RsNm`) and matching hash in `RsRq`. The archive lookup maps
+`JoinPadA.xsh` directly to the original `X_button.xsh`. This keeps the two join glyphs visible together while
+the other shared prompts follow the active device.
+
+Each joined slot has its own `MPWaitingJoin.fng`. Before rendering, `MenuMouseRender` compares the package's
+input mask at `+0x1C` with the input manager's keyboard player mask. `ReadyPrompt` shows that player's
+bound menu Y key (Space by default) or the controller's yellow Y for a pad. The archive maps `JoinReadyY.xsh`
+to the original `Cir_button.xsh`. The two objects share the space between the localized lines. FEng skips
+the one with zero alpha (object `+0x2C`, then `+0x0C`, checked at `0x93180` / `0x85AE0`).
+
 The menus draw `controller_buttons\X_button`, `Tri_button`, `DPad_blank`, `Squ_button` and `Cir_button` (`.xsh`,
 SHPX): A, B, the dpad, X and Y. Each is one 8-bit paletted image (record `0x7B`, swizzled, 64x64, the dpad 32x32,
 `Squ_button` 128x128) and its palette (record `0x2A`, BGRA). The image loaders make the texture and the palette
@@ -714,7 +726,8 @@ texel whose covered neighbours are mostly dark takes a black clear entry of its 
 log has a line per font: `Fonts: FEFont14.xfn drawn from EB Garamond Medium (...)`. The copies of the 13 fonts take
 about 9 MB of contiguous memory.
 
-A key shown in text takes a free code, or the one shown longest ago; its keycap (a white key with its name knocked
+Enter keeps code `0x80` because the join package is cached across visits. Other keys take a free code or the
+one shown longest ago. Each keycap (a white key with its name knocked
 out, a mouse with its button filled) is drawn into every font copy at that font's cell height, and the texture is
 marked changed through a texture header of our own at the copy's end (`gpu::MarkDirty`), as the renderer only samples
 a large texture's bytes. The hint text, the pause line and PC Options' key rows (several keys a space apart) use the

@@ -274,7 +274,8 @@ struct Made {
     uint32_t copies = 0;
 };
 Made g_made[] = {{menu::kScreen, false}, {menu::kScreen, true}, {menu::kCheatsScreen, true},
-                 {"Option_overlay.fng", false}, {menu::kMainMenu, false},
+                 {"Option_overlay.fng", false}, {menu::kMainMenu, false}, {menu::kJoin, false},
+                 {menu::kWaitingJoin, false},
                  {"Preferences.fng", true, true}, {"MPPreferences.fng", true, true},
                  {"ObjectivesOverlay.fng", true, true}, {"Notes.fng", true, true}, {"LoadRestart.fng", true, true},
                  {"MPLeaderBoard.fng", true, true}, {"MPLoadRestart.fng", true, true},
@@ -768,6 +769,14 @@ void MenuFile(X86Context& ctx, uint8_t* base, GuestFunction original) {
     // the button prompts' images and the controller layout screens (src/common/button_prompts.h)
     if (PromptFile(ctx, base, original, kernel::ReadCString(path, 260))) return;
     std::string file = FileName(kernel::ReadCString(path, 260));
+    // The join screens keep the console's A and Y art independent of the shared prompt textures.
+    bool ready = EqualNoCase(file, "JoinReadyY.xsh");
+    if (ready || EqualNoCase(file, "JoinPadA.xsh")) {
+        W32(esp + 8, Text(ready ? "Cir_button.xsh" : "X_button.xsh"));
+        original(ctx, base);
+        W32(esp + 8, path);
+        return;
+    }
     Made* made = nullptr;
     bool pause = InPauseFolder(kernel::ReadCString(path, 260));
     // a package made for both archives (HUD.fng) is the one for its folder
@@ -802,6 +811,8 @@ void MenuFile(X86Context& ctx, uint8_t* base, GuestFunction original) {
             modified = menu::AddAimRow(data, size);
         } else if (EqualNoCase(file, menu::kAudioShell) || EqualNoCase(file, menu::kAudioPause)) {
             modified = menu::AddAudioRow(data, size);
+        } else if (EqualNoCase(file, menu::kJoin) || EqualNoCase(file, menu::kWaitingJoin)) {
+            modified = menu::JoinPrompt(data, size);
         } else if (EqualNoCase(file, menu::kSummary)) {
             modified = menu::AddMissionTime(data, size);
         } else if (EqualNoCase(file, menu::kMainMenu) || EqualNoCase(file, "LoadRestart.fng")) {

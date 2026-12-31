@@ -296,7 +296,7 @@ X86_FUNC(sub_000B6DD0) {
 }
 // the gameplay HUD's draw (docs/widescreen.md): its draws tagged for HUD Position and HUD Offset
 X86_EXTERN_FUNC(__imp__sub_0011B560);
-X86_FUNC(sub_0011B560) { game::DrawHud(ctx, base, __imp__sub_0011B560); }
+X86_FUNC(sub_0011B560) { game::DrawHud(ctx, base, __imp__sub_0011B560, 0x1FF5A0); }
 
 // Keep Bodies (src/common/keep_bodies.h) and MOHRS_CORPSE_TRACE (src/common/test_hooks.h). kSoldiers: the first AI
 // soldier record (next +0xC)

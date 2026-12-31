@@ -37,21 +37,31 @@ inline LoadingTriangles LoadingPicture(const LoadingVertex& bottom_right) {
     return vertices;
 }
 
-// The 256x256 P8 scope has two faint copies of the horizontal wire in its alpha channel.
-// Match the exact pattern across the clear aperture before touching either row. The vertical
-// wire, both main rows and the soft rim outside this span stay as authored.
+// The Springfield's 256x256 P8 mask has echoes of the horizontal wire and a vertical wire
+// at column 129. Its UV centre falls between texels 127 and 128 on both axes.
 inline void CleanScopeMask(uint8_t* bgra, uint32_t pitch) {
     auto alpha = [&](int x, int y) -> uint8_t& { return bgra[y * pitch + x * 4 + 3]; };
     constexpr int left = 55, right = 200, wire = 129;
+    for (int y = 0; y < 256; ++y)
+        if (alpha(wire, y) != 255) return;
     for (int x = left; x <= right; ++x) {
-        if (x == wire) {
-            if (alpha(x, 124) != 255 || alpha(x, 131) != 255) return;
-        } else if (alpha(x, 124) != 6 || alpha(x, 127) != 228 || alpha(x, 128) != 156 || alpha(x, 131) != 2) {
+        if (x == wire) continue;
+        if (alpha(x, 124) != 6 || alpha(x, 127) != 228 || alpha(x, 128) != 156 || alpha(x, 131) != 2) {
             return;
         }
     }
-    for (int x = left; x <= right; ++x)
-        if (x != wire) alpha(x, 124) = alpha(x, 131) = 0;
+    // Restore the old column from its neighbours, including the feathered rim.
+    for (int y = 0; y < 256; ++y)
+        alpha(wire, y) = (alpha(wire - 1, y) + alpha(wire + 1, y) + 1) / 2;
+    for (int x = left; x <= right; ++x) alpha(x, 124) = alpha(x, 131) = 0;
+    // Share the original horizontal coverage equally across the centre. Apply the same
+    // opacity to the vertical pair over the existing mask, keeping opaque areas black.
+    constexpr int opacity = (228 + 156) / 2;
+    for (int x = 0; x < 256; ++x)
+        alpha(x, 127) = alpha(x, 128) = (alpha(x, 127) + alpha(x, 128) + 1) / 2;
+    for (int y = 0; y < 256; ++y)
+        for (int x : {127, 128})
+            alpha(x, y) = opacity + (alpha(x, y) * (255 - opacity) + 127) / 255;
 }
 
 }  // namespace game

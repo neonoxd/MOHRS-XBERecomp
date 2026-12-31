@@ -38,7 +38,7 @@ Controls
 --------
 Controllers work as on the Xbox. In singleplayer, keyboard/mouse and the first controller both control player 1;
 switch between them at any time. In co-op or split-screen multiplayer setup they become separate inputs. At
-"press A to join", press Enter on KBM and A on the controller. Join with KBM first to make it player 1.
+the join prompt, press Enter on KBM or A on the controller. Join with KBM first in co-op to make it player 1.
 They stay separate during the match and pause menus, and share player 1 again on returning to singleplayer.
 KBM has its own Xbox port, leaving three ports for physical controllers. No settings change is needed.
 The sticks read round: a diagonal push looks and moves the way you push it, as fast as the same push straight

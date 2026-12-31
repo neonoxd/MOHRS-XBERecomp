@@ -9,6 +9,8 @@ param(
     [switch]$Coop,
     [ValidateSet("30", "60", "unlocked")][string]$Rate = "60",
     [int]$Cap = 60,
+    [int]$Width = 1280,
+    [int]$Height = 720,
     [switch]$CopyProfiles,
     [switch]$EventTrace
 )
@@ -33,8 +35,8 @@ if ($CopyProfiles) {
 }
 @"
 display_mode = 'windowed'
-width = 1280
-height = 720
+width = $Width
+height = $Height
 vsync = false
 fps_cap = $Cap
 fps60 = $(($Rate -ne "30").ToString().ToLowerInvariant())

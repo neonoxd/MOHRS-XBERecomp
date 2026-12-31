@@ -357,6 +357,30 @@ std::optional<Package> Package::Parse(const uint8_t* data, size_t size) {
     return p;
 }
 
+bool Package::RenameResource(std::string_view from, std::string_view to) {
+    if (from.size() != to.size()) return false;
+    for (Chunk& c : top_) {
+        if (c.tag != Tag4("Res\xCC")) continue;
+        std::vector<Chunk> parts;
+        if (!ParseChunks(c.raw.data(), c.raw.size(), parts) || parts.size() != 2 ||
+            parts[0].tag != Tag4("RsNm") || parts[1].tag != Tag4("RsRq")) return false;
+        auto& names = parts[0].raw;
+        auto& requests = parts[1].raw;
+        // RsRq: count, then six words per resource starting with the hash and offset into RsNm.
+        for (size_t i = 4; i + 24 <= requests.size(); i += 24) {
+            size_t at = Get32(requests, i + 4);
+            if (Get32(requests, i) != Hash(from) || at + from.size() >= names.size() || names[at + from.size()] ||
+                std::memcmp(names.data() + at, from.data(), from.size())) continue;
+            std::memcpy(names.data() + at, to.data(), to.size());
+            Put32(requests, i, Hash(to));
+            c.raw.clear();
+            for (const Chunk& part : parts) WriteChunk(c.raw, part.tag, part.raw);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Package::AddPackageTransition(uint32_t message, uint32_t like, std::string_view file) {
     for (Chunk& c : top_) {
         if (c.tag != kAnswers) continue;

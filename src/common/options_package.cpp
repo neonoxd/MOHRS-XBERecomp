@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "common/feng.h"
+#include "common/font_caps.h"
 
 namespace game::menu {
 
@@ -250,6 +252,37 @@ std::vector<uint8_t> AddAudioRow(const uint8_t* data, size_t size) {
     if (!music || !subtitles) return {};
     if (!CopyToggleRow(p, "Subtitles", row, "SOUND_FORMAT", subtitles->Y() - music->Y(), "Subtitles", true)) return {};
     return p.Write();
+}
+
+std::vector<uint8_t> JoinPrompt(const uint8_t* data, size_t size) {
+    auto p = feng::Package::Parse(data, size);
+    if (!p || (p->Name() != kJoin && p->Name() != kWaitingJoin)) return {};
+    bool ready = p->Name() == kWaitingJoin;
+    auto* button = p->Find(ready ? "Cir_button" : "X_button");
+    const auto* press = p->Find(ready ? "PressText" : "When string");
+    if (!button || !press || button->Parent() != press->Parent()) return {};
+    const std::string folder = R"(\MOH3\Art\Shell\Images\controller_buttons\)";
+    if (!p->RenameResource(folder + button->Name() + ".tga",
+                           folder + (ready ? "JoinReadyY.tga" : "JoinPadA.tga"))) return {};
+    feng::Object keys = *press;
+    keys.SetGuid(p->NextGuid());
+    if (ready) {
+        // The Y sprite has transparent padding. Center the text glyph between the two lines.
+        const auto* when = p->Find("Players string");
+        if (!when) return {};
+        keys.Move(button->X() - keys.X(), (when->Y() - press->Y()) * 0.5f);
+        keys.SetName(kReadyKey);
+        keys.SetText(" ", "PC_READY_KEY");
+    } else {
+        // The font's first extra glyph always shows Enter. Keep the original A button beside it.
+        keys.SetName("PC Join Keys");
+        keys.SetText(std::string(1, char(fontcaps::kFirst)) + " /", "PC_JOIN_KEYS");
+        keys.Move(button->X() - 13 - keys.X(), button->Y() - keys.Y());
+        button->Move(26, 0);
+        if (auto* comma = p->Find("German Comma")) comma->Move(26, 0);
+    }
+    p->objects.push_back(std::move(keys));
+    return p->Write();
 }
 
 std::vector<uint8_t> AddExitEntry(const uint8_t* data, size_t size) {

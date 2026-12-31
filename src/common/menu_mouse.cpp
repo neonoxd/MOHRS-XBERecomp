@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "app/app.h"
+#include "common/button_prompts.h"
 #include "common/feng.h"
 #include "common/menu_pointer.h"
 #include "common/mouse_keyboard.h"
@@ -491,6 +492,7 @@ void MenuMouseRender(X86Context& ctx, uint8_t* base, GuestFunction original, con
     for (uint32_t p = R32(ctx.ecx + 0xE4), n = 0; Readable(p, 0xA4) && n < 128; p = R32(p + 4), n++) {
         std::string name = Name(p);
         static thread_local int option_reports = 0;
+        if (name == menu::kWaitingJoin) ReadyPrompt(p, (R32(p + 0x1C) & input_mask) != 0);
         if (Trace() && name == menu::kScreen && option_reports < 6) {
             option_reports++;
             LOGR("menu mouse: options input flags %02X %02X ports %X mask %X buttons %u focus %08X",

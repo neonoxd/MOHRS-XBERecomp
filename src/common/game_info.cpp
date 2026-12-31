@@ -142,6 +142,7 @@ void Window(void* hwnd) {
 
 // Port 0 is KBM, with the first controller beside it only in singleplayer.
 void Pad(int port, input::Pad& pad) {
+    ProbePad(port, pad, false);
     FilterController(port, pad);
     padmap::ShapeSticks(port, pad);  // a controller's sticks round for the game's per-axis reading
     // a PC Options key row waiting for a key: no pad reaches the menus
@@ -153,7 +154,7 @@ void Pad(int port, input::Pad& pad) {
     input::SeenPad(pad);
     pad.connected = true;
     input::Keyboard(pad);
-    ProbePad(pad);
+    ProbePad(port, pad, true);
 }
 
 // no vibration while the keyboard and mouse are in use

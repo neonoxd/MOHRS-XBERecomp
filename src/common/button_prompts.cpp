@@ -14,6 +14,7 @@
 #include "common/guest_block.h"
 #include "common/key_caps.h"
 #include "common/mouse_keyboard.h"
+#include "common/options_package.h"
 #include "common/prompt_text.h"
 #include "core/log.h"
 #include "gpu/texture.h"
@@ -306,13 +307,12 @@ void ShowPauseLine(uint32_t object, bool keys) {
     if (want != now && WriteWide(object, want, fits)) line.shown = want;
 }
 
-void PauseObjects(uint32_t object, bool keys, int depth, size_t& budget) {
-    static const uint32_t kLines[] = {feng::Hash("Press START Text"), feng::Hash("Press START Text Minus Button Word")};
+template <typename F>
+void EachObject(uint32_t object, const F& visit, int depth, size_t& budget) {
     for (; depth <= 32 && budget && mem::IsCommittedRange(object, 0x68); object = kernel::R32(object + 4)) {
         --budget;
-        uint32_t hash = kernel::R32(object + 0x10);
-        if (kernel::R32(object + 0x18) == 5) PauseObjects(kernel::R32(object + 0x60), keys, depth + 1, budget);
-        else if (hash == kLines[0] || hash == kLines[1]) ShowPauseLine(object, keys);
+        if (kernel::R32(object + 0x18) == 5) EachObject(kernel::R32(object + 0x60), visit, depth + 1, budget);
+        else visit(object, kernel::R32(object + 0x10));
     }
 }
 
@@ -341,7 +341,10 @@ void PauseLines(uint32_t engine, bool keys) {
     EachPackage(engine, [&](uint32_t p, const std::string& file) {
         if (_stricmp(file.c_str(), "Pause.fng") != 0 && _stricmp(file.c_str(), "MPPause.fng") != 0) return;
         size_t budget = 4096;
-        PauseObjects(kernel::R32(p + 0x40), keys, 0, budget);
+        EachObject(kernel::R32(p + 0x40), [keys](uint32_t object, uint32_t hash) {
+            static const uint32_t kLines[] = {feng::Hash("Press START Text"), feng::Hash("Press START Text Minus Button Word")};
+            if (hash == kLines[0] || hash == kLines[1]) ShowPauseLine(object, keys);
+        }, 0, budget);
     });
 }
 
@@ -363,7 +366,8 @@ struct Slot {
     std::string label;  // the key it shows, "" free
     uint64_t used = 0;
 };
-Slot g_slots[fontcaps::kSlots];  // guest thread
+// MPJoin.fng is cached across visits. Its Enter glyph must keep its code.
+Slot g_slots[fontcaps::kSlots] = {{"Enter"}};  // guest thread
 uint64_t g_slot_clock = 0;
 
 struct DrawnMask {
@@ -485,8 +489,8 @@ char KeyCode(const std::string& label) {
     for (uint32_t i = 0; i < fontcaps::kSlots; i++)
         if (g_slots[i].label == label) slot = i;
     if (slot == fontcaps::kSlots) {
-        slot = 0;
-        for (uint32_t i = 1; i < fontcaps::kSlots; i++)
+        slot = 1;
+        for (uint32_t i = 2; i < fontcaps::kSlots; i++)
             if (g_slots[i].used < g_slots[slot].used) slot = i;
         if (!g_slots[slot].label.empty())
             LOGR("Prompts: the keycap of %s gives its code to %s", g_slots[slot].label.c_str(), label.c_str());
@@ -617,6 +621,28 @@ void PromptString(X86Context& ctx, uint8_t* base, GuestFunction original) {
     // each text made once, kept: a hint on screen holds the pointer (src/common/guest_block.h)
     static std::map<std::string, GuestBlock> made;  // guest thread
     if (uint32_t va = made[out].HoldText(out)) ctx.eax = va;
+}
+
+void ReadyPrompt(uint32_t package, bool keyboard) {
+    static const uint32_t kButton = feng::Hash("Cir_button"), kKey = feng::Hash(menu::kReadyKey);
+    uint32_t button = 0, key = 0;
+    size_t budget = 128;
+    EachObject(kernel::R32(package + 0x40), [&](uint32_t object, uint32_t hash) {
+        if (hash == kButton) button = object;
+        if (hash == kKey) key = object;
+    }, 0, budget);
+    if (!button || !key) return;
+    if (Forced() != Force::None) keyboard = Forced() == Force::Keys;
+    if (keyboard) {
+        std::string now, want = KeyText(input::MenuButtonKey(3));
+        keyboard = !want.empty() && ReadWide(key, now) &&
+                   (want == now || WriteWide(key, want, kernel::R32(key + 0x64)));
+    }
+    // The FEng render list skips objects with zero alpha (0x93180 / 0x85AE0).
+    uint32_t pad = kernel::R32(button + 0x2C), cap = kernel::R32(key + 0x2C);
+    if (!mem::IsCommittedRange(pad, 16) || !mem::IsCommittedRange(cap, 16)) return;
+    kernel::W32(pad + 0x0C, keyboard ? 0 : 255);
+    kernel::W32(cap + 0x0C, keyboard ? 255 : 0);
 }
 
 void PromptFrame(uint32_t engine) {

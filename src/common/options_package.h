@@ -85,6 +85,12 @@ inline constexpr char kAudioPause[] = "Audio.fng";
 inline constexpr char kAudioRow[] = "Sound Format";  // the objects: "<row> text", " value", " button"
 std::vector<uint8_t> AddAudioRow(const uint8_t* data, size_t size);
 
+// Both ways to join, independent of the last device used to navigate the shell.
+inline constexpr char kJoin[] = "MPJoin.fng";
+inline constexpr char kWaitingJoin[] = "MPWaitingJoin.fng";
+inline constexpr char kReadyKey[] = "PC Ready Key";
+std::vector<uint8_t> JoinPrompt(const uint8_t* data, size_t size);
+
 // Exit to Desktop as the last entry of the shell's main menu (Single_Multiplayer_selection.fng, titled MAIN MENU: a
 // copy of Multiplayer under it) and of the pause screen's exit page (LoadRestart.fng, a copy of Exit to Shell under
 // it), a row pitch down. In the main menu a press sends kExitMessage on to the game (response type 2), which the FEng

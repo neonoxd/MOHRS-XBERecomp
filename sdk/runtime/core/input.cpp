@@ -27,7 +27,12 @@ void AddPad(SDL_JoystickID id) {
     if (slot == std::end(g_pads)) return;
     *slot = SDL_OpenGamepad(id);
     const char* name = *slot ? SDL_GetGamepadName(*slot) : SDL_GetError();
-    LOGI("input: controller %d %s: %s", int(slot - g_pads) + 1, *slot ? "plugged in" : "failed to open", name ? name : "");
+    // Keep distinct SDL devices visible in release logs, including a Steam mapping alongside a native pad.
+    if (*slot)
+        LOGR("input: controller %d connected: %s (%04X:%04X, SDL id %u, Steam handle %s)", int(slot - g_pads) + 1,
+             name ? name : "", SDL_GetGamepadVendor(*slot), SDL_GetGamepadProduct(*slot), id,
+             SDL_GetGamepadSteamHandle(*slot) ? "yes" : "no");
+    else LOGE("input: controller %d failed to open: %s", int(slot - g_pads) + 1, name ? name : "");
 }
 
 void RemovePad(SDL_JoystickID id) {
@@ -35,7 +40,7 @@ void RemovePad(SDL_JoystickID id) {
         if (!g_pads[i] || SDL_GetGamepadID(g_pads[i]) != id) continue;
         SDL_CloseGamepad(g_pads[i]);
         g_pads[i] = nullptr;
-        LOGI("input: controller %d unplugged", i + 1);
+        LOGR("input: controller %d unplugged (SDL id %u)", i + 1, id);
     }
 }
 

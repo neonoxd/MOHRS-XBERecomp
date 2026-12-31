@@ -55,7 +55,8 @@ void FrameWait(uint32_t& blanks);
 // Development: MOHRS_MENU_PROBE="<seconds>:<press>,..." presses controller buttons on port 0 inside the game, timed
 // from its first controller poll, for menu tests without the PC's keyboard: up down left right start back a b, or
 // capture, which saves the next frame under XBE_CAPTURE_DIR. Each press is held a tenth of a second.
-void ProbePad(input::Pad& pad);
+// Prefix a press with physical slot 1..3 (e.g. 6:1a,7:2y) to emulate controllers from boot, before port filtering.
+void ProbePad(int port, input::Pad& pad, bool keyboard);
 
 // Development: MOHRS_EVENT_TRACE logs each animation event an entity's listener handles (default.xbe 0xCF780, thiscall
 // with the event record: opcode at +2, argument at +4), with the caller and the listener.

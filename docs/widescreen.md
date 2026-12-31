@@ -47,11 +47,15 @@ progress bar keep their full width. At 4:3 the original fan is used.
 
 ### Sniper scope
 
-The 256x256 paletted scope mask has two faint horizontal lines in the clear aperture. At upload,
-`Hud::Decoded` checks the opaque black border and `CleanScopeMask` matches the alpha values across columns
-55 through 200. It clears the stray alpha on rows 124 and 131 (6 and 2), preserving the horizontal wire
-on rows 127 and 128, the vertical wire at column 129 and the feathered rim. This applies at every aspect
-ratio on both renderers. Only the decoded upload buffer changes.
+The Springfield's 256×256 scope texture has its vertical wire in column 129. The view center falls between
+texels 127 and 128. The fire routine (`0x1506C0` / `0x149A90`) uses the weapon direction at `+0x320` / `+0x330`
+and applies random spread from the weapon definition at `+0x5C`. The scope image plays no part in that calculation.
+
+At upload, `Hud::Decoded` checks the opaque black border. `CleanScopeMask` matches the vertical wire and the
+horizontal alpha pattern across columns 55 through 200. It interpolates the old wire column from its neighbors,
+clears the faint echoes on rows 124 and 131, and centers both wires on the middle pair of texels using the
+average horizontal opacity. Only the decoded upload buffer changes. This applies at every aspect ratio on
+both renderers.
 
 ### Pictures squeezed whole
 
@@ -151,6 +155,22 @@ and each step moves it in. Neither goes past the other's place. The gap is 8.3% 
 A draw whose positions are not plain floats is left in the middle. Pieces the HUD draw does not make (subtitles,
 the pause menu, the PC overlays) are not moved. The render scale is one
 factor for both axes (from the output's height), so the frame's horizontal resolution is stretched by `widen`.
+
+### Split screen
+
+The device viewport covers the whole frame during the HUD pass. The game keeps the current player's HUD
+rectangle separately. `DrawHud` reads its left coordinate and width before the original function runs.
+
+| HUD rectangle | default.xbe | moh3rdc.xbe |
+|---|---|---|
+| Left (float) | `0x1FF5A0` | `0x1F76C0` |
+| Width (float) | `0x1FF5B0` | `0x1F76D0` |
+
+Two stacked views use the full width and the placement rules above. For three or four players the width is
+320. Each draw carries a left or right tag. `PlaceSplitHud` keeps the compact HUD together around x = 160 or 480
+regardless of HUD Position and Offset. The two divider bars stay in frame coordinates. A black-bordered scope
+quad covering the view sets `screen.w` negative so both ends stay fixed, including the end at the divider.
+The shader widens the sampled texture coordinate range around 0.5 to preserve the shape of the sight.
 
 ## Movies
 

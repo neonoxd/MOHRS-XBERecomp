@@ -6,10 +6,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "common/controller_routing.h"
 #include "common/options.h"
 #include "core/log.h"
 #include "gpu/backend.h"
@@ -467,37 +469,50 @@ void StartHangTrace() {
     }).detach();
 }
 
-void ProbePad(input::Pad& pad) {
-    StartHangTrace();
+void ProbePad(int port, input::Pad& pad, bool keyboard) {
+    if (keyboard) StartHangTrace();
     struct Press {
         double at, hold;
         std::string what;
+        int slot;
         bool captured = false;
     };
     using Clock = std::chrono::steady_clock;
-    static const std::vector<Press> script = [] {
+    static std::vector<Press> script = [] {
         std::vector<Press> out;
         const char* v = std::getenv("MOHRS_MENU_PROBE");
         for (const char* p = v; p && *p;) {
             double at = 0, hold = 0.1;
             char what[16] = {};
             int used = 0;
-            if (std::sscanf(p, " %lf/%lf:%15[a-z]%n", &at, &hold, what, &used) != 3 &&
-                std::sscanf(p, " %lf:%15[a-z]%n", &at, what, &used) != 2)
+            if (std::sscanf(p, " %lf/%lf:%15[1-3a-z]%n", &at, &hold, what, &used) != 3 &&
+                std::sscanf(p, " %lf:%15[1-3a-z]%n", &at, what, &used) != 2)
                 break;
-            out.push_back({at, hold, what});
+            int slot = what[0] >= '1' && what[0] <= '3' ? what[0] - '0' : 0;
+            out.push_back({at, hold, slot ? what + 1 : what, slot});
             p += used;
             if (*p == ',') p++;
         }
         if (!out.empty()) LOGR("MOHRS_MENU_PROBE: %zu presses", out.size());
         return out;
     }();
-    static std::vector<Press> left = script;
-    if (left.empty()) return;
+    if (script.empty()) return;
+    static const int count = std::max_element(script.begin(), script.end(),
+        [](const Press& a, const Press& b) { return a.slot < b.slot; })->slot;
+    int slot = 0;
+    if (!keyboard) {
+        if (!count) return;
+        slot = ControllerPort(port, false) + 1;
+        pad = {};
+        if (!slot || slot > count) return;
+        pad.connected = true;
+    }
+    static std::mutex lock;
+    std::lock_guard guard(lock);
     static const Clock::time_point start = Clock::now();
     double now = std::chrono::duration<double>(Clock::now() - start).count();
-    for (Press& p : left) {
-        if (now < p.at || now > p.at + p.hold) continue;
+    for (Press& p : script) {
+        if (p.slot != slot || now < p.at || now > p.at + p.hold) continue;
         const std::string& w = p.what;
         if (w == "up") pad.buttons |= 0x01;
         if (w == "down") pad.buttons |= 0x02;
@@ -507,6 +522,8 @@ void ProbePad(input::Pad& pad) {
         if (w == "back") pad.buttons |= 0x20;
         if (w == "a") pad.analog[0] = 255;
         if (w == "b") pad.analog[1] = 255;
+        if (w == "x") pad.analog[2] = 255;
+        if (w == "y") pad.analog[3] = 255;
         if (w == "forward") pad.ly = 32767;
         if (w == "backward") pad.ly = -32767;
         if (w == "strafeleft") pad.lx = -32767;
@@ -516,6 +533,7 @@ void ProbePad(input::Pad& pad) {
         if (w == "crouch") pad.analog[2] = 255;  // X
         if (w == "jump") pad.analog[0] = 255;  // A
         if (w == "fire") pad.analog[7] = 255;  // right trigger
+        if (w == "aim") pad.analog[6] = 255;   // left trigger
         if (w == "crash") *static_cast<volatile int*>(nullptr) = 0;  // tests the crash log
         if (w == "capture" && !p.captured) {
             p.captured = true;

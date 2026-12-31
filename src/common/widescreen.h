@@ -56,9 +56,24 @@ inline float HudCenter(float lo, float hi, float w, float widen, bool edge, uint
     return hi < mid ? c : w - c;
 }
 
+// The three- and four-player HUD has one compact layout per quadrant. Its timer and ammo can straddle
+// the sight, so keep the group together. Player one also draws both dividers in full-frame coordinates.
+inline void PlaceSplitHud(float* screen, bool right, float lo, float hi, float width) {
+    float half = width / 2;
+    float left = right ? half : 0;
+    screen[1] = left + half / 2;
+    if (lo <= left + 0.5f && hi >= left + half - 1.5f) {
+        // A mask covers the entire view, right up to its inside edge. Scale its UVs only.
+        if (screen[2] != 0) screen[3] = -1;
+        else screen[0] = 1;
+    } else if (lo >= half - 1.5f && lo < half && hi > half && hi <= half + 1.5f) {
+        screen[0] = 1;
+    }
+}
+
 // [[hook]]-style override of the gameplay HUD's draw (default.xbe 0x11B560, moh3rdc.xbe 0x115600, thiscall, ret 4):
 // its draws are tagged for the extension, which places them by HUD Position and HUD Offset
-void DrawHud(X86Context& ctx, uint8_t* base, void (*original)(X86Context&, uint8_t*));
+void DrawHud(X86Context& ctx, uint8_t* base, void (*original)(X86Context&, uint8_t*), uint32_t view);
 
 // override of the FEng object draw callbacks (default.xbe 0x1164E0 and ShellManager's 0x125E10, moh3rdc.xbe 0x10EFB0
 // and 0x11FE90; thiscall, the object at [esp+4]): a picture drawn edge to edge that other objects line up with (the

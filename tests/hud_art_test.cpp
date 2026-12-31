@@ -43,15 +43,15 @@ static void Scope() {
     constexpr int pitch = 256 * 4 + 16;
     std::vector<uint8_t> pixels(256 * pitch, 255);
     auto alpha = [&](int x, int y) -> uint8_t& { return pixels[y * pitch + x * 4 + 3]; };
+    for (int y = 30; y <= 225; ++y)
+        for (int x = 55; x <= 200; ++x)
+            if (x != 129) alpha(x, y) = 0;
+    alpha(128, 24) = 40;
+    alpha(130, 24) = 42;
     for (int x = 55; x <= 200; ++x) {
         if (x == 129) continue;
         alpha(x, 127) = 228;
         alpha(x, 128) = 156;
-        alpha(x, 124) = alpha(x, 131) = 0;
-    }
-    auto clean = pixels;
-    for (int x = 55; x <= 200; ++x) {
-        if (x == 129) continue;
         alpha(x, 124) = 6;
         alpha(x, 131) = 2;
     }
@@ -60,6 +60,18 @@ static void Scope() {
     auto saved = other;
     game::CleanScopeMask(other.data(), pitch);
     assert(other == saved);
+    game::CleanScopeMask(pixels.data(), pitch);
+    for (int x : {55, 100, 129, 200}) {
+        assert(alpha(x, 124) == 0 && alpha(x, 131) == 0);
+        assert(alpha(x, 127) == 192 && alpha(x, 128) == 192);
+    }
+    for (int y : {30, 124, 131, 225}) {
+        assert(alpha(127, y) == 192 && alpha(128, y) == 192);
+        assert(alpha(129, y) == 0);
+    }
+    assert(alpha(129, 24) == 41 && alpha(127, 0) == 255);
+    assert(alpha(127, 127) == alpha(128, 128) && alpha(127, 127) > 192);
+    auto clean = pixels;
     game::CleanScopeMask(pixels.data(), pitch);
     assert(pixels == clean);
 }

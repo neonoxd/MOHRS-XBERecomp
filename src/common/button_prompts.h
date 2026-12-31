@@ -28,6 +28,8 @@ bool PromptFile(X86Context& ctx, uint8_t* base, GuestFunction original, const st
 // guest thread, each FEng update (engine: its this): every copy shows what the device used last presses, and so
 // does the pause screen's "Press START to resume mission" line
 void PromptFrame(uint32_t engine);
+// Each joined slot has its own MPWaitingJoin.fng instance and input mask.
+void ReadyPrompt(uint32_t package, bool keyboard);
 
 // the hint and popup text table's string by index (thiscall: table, index; ret 4; default.xbe 0x11E7D0): for a
 // keyboard player the controls it names become the keys bound (src/common/prompt_text.h). Its callers copy the

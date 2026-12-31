@@ -26,6 +26,21 @@ int main() {
     for (float aspect : {16.0f / 10.0f, 16.0f / 9.0f, 21.0f / 9.0f, 32.0f / 9.0f}) {
         float widen = aspect / (4.0f / 3.0f);
         std::string at = std::to_string(aspect);
+        for (bool right : {false, true}) {
+            float left = right ? mid : 0, sight = left + mid / 2;
+            float cross[] = {1 / widen, mid, 0, 0};
+            game::PlaceSplitHud(cross, right, sight - 8, sight + 8, w);
+            Check(Near(cross[1], sight) && Near(cross[0], 1 / widen), "quadrant crosshair " + at);
+            float scope[] = {1 / widen, mid, 1, 0};
+            game::PlaceSplitHud(scope, right, left, left + mid, w);
+            Check(scope[3] < 0 && scope[2] == 1 && Near(scope[0], 1 / widen), "scope fills quadrant " + at);
+        }
+        float divider[] = {1 / widen, mid, 0, 0};
+        game::PlaceSplitHud(divider, false, mid - 1.00003f, mid + 1, w);
+        Check(divider[0] == 1, "vertical divider stays " + at);
+        divider[0] = 1 / widen;
+        game::PlaceSplitHud(divider, false, 0, w, w);
+        Check(divider[0] == 1, "horizontal divider stays " + at);
         // centre, no offset: the middle, as the menus
         Check(Near(game::HudCenter(compass_lo, compass_hi, w, widen, false, 0), mid), "centre 0 is the middle " + at);
         Check(Near(game::HudCenter(ammo_lo, ammo_hi, w, widen, false, 0), mid), "centre 0 right " + at);

@@ -56,7 +56,19 @@ powershell -NoProfile -File tools/menu_probe.ps1 -Level 1_1 -Script "8:start,10:
 ```
 
 `-CopyProfiles` copies the save partition into the probe folder to get past profile creation (never written back);
-`-Rate 30|60|unlocked`, `-Cap`, `-Coop` and `-EventTrace` are also available.
+`-Width` and `-Height` set the output size. `-Rate 30|60|unlocked`, `-Cap`, `-Coop` and `-EventTrace` are also available.
+
+Use an empty `-Level` to start at the shell. Prefix a button with 1, 2 or 3 to emulate that controller.
+The highest prefix sets how many controllers are present from boot. Numbered reports replace SDL input
+before port filtering. Unnumbered presses still go to the keyboard port. For example, this opens Two Player
+Campaign with controller 1, joins both controllers and presses Y on controller 2. Times depend on load speed.
+
+```powershell
+powershell -NoProfile -File tools/menu_probe.ps1 -Level "" -CopyProfiles -Script "5.8:1down,6.3:1a,7.6:capture,8:1a,9:2a,10:2y,15:capture" -Seconds 17
+```
+
+In release builds, `logs/mohrs.log` records SDL controller connections and disconnections. Each connection
+lists the slot, name, vendor and product IDs, SDL instance ID and whether SDL supplied a Steam Input handle.
 
 Other scripts: `tools/start_level.ps1`, `tools/level_tour.ps1`, `tools/screenshot.ps1`, `tools/run_test.ps1`.
 

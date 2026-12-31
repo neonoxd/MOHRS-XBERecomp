@@ -345,6 +345,45 @@ static void AudioRow(const fs::path& file) {
     std::printf("%s: sound format row at y %.0f\n", file.string().c_str(), text->Y());
 }
 
+static void JoinPrompt(const feng::Package& before, const std::vector<uint8_t>& data) {
+    auto made = game::menu::JoinPrompt(data.data(), data.size());
+    auto p = feng::Package::Parse(made.data(), made.size());
+    Check(p && p->Write() == made && p->objects.size() == before.objects.size() + 1, "join package round trip");
+    const auto* icon = before.Find("X_button");
+    const auto* pad = p->Find("X_button");
+    const auto* keys = p->Find("PC Join Keys");
+    Check(icon && keys && pad && pad->Guid() == icon->Guid() && keys->Guid() != icon->Guid() &&
+          keys->Parent() == icon->Parent() && keys->X() < icon->X() && pad->X() > icon->X() &&
+          keys->Y() == pad->Y(), "both join controls in the original group");
+    const auto* text = keys->desc.Find(feng::Tag2("St"));
+    std::u16string expected = u"\u0080 /";
+    size_t bytes = (expected.size() + 1) * sizeof(char16_t);
+    Check(text && text->data.size() >= bytes && !std::memcmp(text->data.data(), expected.c_str(), bytes),
+          "join prompt text");
+    Check(p->RenameResource(R"(\MOH3\Art\Shell\Images\controller_buttons\JoinPadA.tga)",
+                            R"(\MOH3\Art\Shell\Images\controller_buttons\X_button.tga)"),
+          "join pad image has an independent resource name and hash");
+    Check(game::menu::JoinPrompt(made.data(), made.size()).empty(), "join keys cannot be added twice");
+}
+
+static void WaitingJoin(const feng::Package& before, const std::vector<uint8_t>& data) {
+    auto made = game::menu::JoinPrompt(data.data(), data.size());
+    auto p = feng::Package::Parse(made.data(), made.size());
+    Check(p && p->Write() == made && p->objects.size() == before.objects.size() + 1, "ready package round trip");
+    const auto* icon = before.Find("Cir_button");
+    const auto* pad = p->Find("Cir_button");
+    const auto* key = p->Find(game::menu::kReadyKey);
+    const auto* press = p->Find("PressText");
+    const auto* when = p->Find("Players string");
+    Check(icon && key && pad && pad->Guid() == icon->Guid() && key->Guid() != icon->Guid() &&
+          key->Parent() == icon->Parent() && key->X() == pad->X() && press && when &&
+          key->Y() == (press->Y() + when->Y()) * 0.5f, "ready key centered between the localized lines");
+    Check(p->RenameResource(R"(\MOH3\Art\Shell\Images\controller_buttons\JoinReadyY.tga)",
+                            R"(\MOH3\Art\Shell\Images\controller_buttons\Cir_button.tga)"),
+          "ready Y has an independent resource name and hash");
+    Check(game::menu::JoinPrompt(made.data(), made.size()).empty(), "ready key cannot be added twice");
+}
+
 static void ExitEntry(const fs::path& file) {
     std::vector<uint8_t> d = Read(file);
     std::optional<feng::Package> before = feng::Package::Parse(d.data(), d.size());
@@ -465,6 +504,8 @@ int main(int argc, char** argv) {
             std::string name = f.path().filename().string();
             PauseTabs(f.path());
             if (name == game::menu::kSummary) MissionTime(f.path());
+            if (name == game::menu::kJoin) JoinPrompt(*p, d);
+            if (name == game::menu::kWaitingJoin) WaitingJoin(*p, d);
             if (name == game::menu::kMainMenu || name == "LoadRestart.fng") ExitEntry(f.path());
             if (name == game::menu::kConfirmPattern) ConfirmExit(f.path());
             if (name == game::menu::kControllerScreen) AimRow(f.path());

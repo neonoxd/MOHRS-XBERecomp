@@ -70,6 +70,8 @@ public:
     std::string Name() const;
     std::string Path() const;  // where the editor saved it
     void SetName(std::string_view name, std::string_view path);
+    // Replace a resource path of the same length and its lookup hash.
+    bool RenameResource(std::string_view from, std::string_view to);
 
     std::vector<Object> objects;  // in file order, a group's children after it
 

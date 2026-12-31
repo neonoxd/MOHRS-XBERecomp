@@ -2,6 +2,7 @@
 // tools\dev.bat clang++ -std=c++20 -Isrc -Isdk/runtime tests/menu_mouse_test.cpp src/common/menu_mouse.cpp
 //     src/common/feng.cpp -o re/menu_mouse_test.exe
 #include "common/menu_mouse.h"
+#include "common/button_prompts.h"
 #include "common/mouse_keyboard.h"
 #include "common/feng.h"
 #include "common/options_package.h"
@@ -123,6 +124,9 @@ void MenuResume() { resumed = true; }
 bool Capturing() { return false; }
 }
 
+static int ready_key = -1;
+void game::ReadyPrompt(uint32_t, bool keyboard) { ready_key = keyboard; }
+
 void AssignKeyboard(int player) {
     memory[calls.input_manager + 0x23E0] = 4;
     for (int i = 0; i < 4; i++)
@@ -143,6 +147,14 @@ void RunTests(int keyboard_player) {
     W32(package + 0x1C, expected_input_mask); W32(package + 0x40, object);
     W32(package + 0x84, 0x23000); W32(package + 0x88, 1); W32(0x23000, object);
     W32(calls.width, 640); W32(calls.height, 480);
+    SetName(game::menu::kWaitingJoin);
+    for (int slot = 0; slot < 4; slot++) {
+        ready_key = -1;
+        W32(package + 0x1C, 1u << slot);
+        Render(ctx);
+        Check(ready_key == (slot == keyboard_player), "only the keyboard player's ready prompt uses a keycap");
+    }
+    W32(package + 0x1C, expected_input_mask);
     SetName("MainMenu.fng"); MakeObject(object, "Options tab", true);
     Render(ctx); Update(ctx);
     Check(menu_active && messages.empty(), "first sample enables menus without clicking");
