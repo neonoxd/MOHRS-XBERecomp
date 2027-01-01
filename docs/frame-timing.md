@@ -329,12 +329,33 @@ FPS the animation restarted and the shot played every frame, for good. `DeadCont
 most once per console frame and sends the other frames to the handler's return (`+0x222` cleared, as a post does).
 `MOHRS_CONTACT_EVERY_FRAME`.
 
+### Deck attack (1_1 and 5_1)
+
+In single player (`1_1_p.bpd`), the lead Kate's spawn script (`StartByIdObject`, record 254) allows
+up to 40 spawns (`+0x54 = 1`, `+0x5C = 40`). If the lead goes down before reaching trigger 76, a
+replacement can cross it and start the attack through object 249. The co-op lead has both fields
+set to zero, so its script stops after the first plane.
+
+In `5_1_p.bpd`, the lead Kate (record 179) flies through the torpedo trigger (51). This creates both a
+torpedo and an off-screen object (174) that follows `1_1_jp_torpedo_placeholder01.mvd`. The latter crosses
+five one-shot triggers (22–26). They send event `0x35` to groups `0x600B7` through `0x600BB`, releasing
+two Kates and seven Vals. If the lead goes down before reaching trigger 51, all nine can stay at spawn.
+Some crash paths still cross the trigger. This can happen at both 30 and 60 FPS.
+
+When `0x51DB0` removes the lead, it posts `0x17C` to its spawn script at `0x51DFE` (return `0x51E03`).
+The co-op `0x4DF00` override checks the off-screen object's `StartByIdObject` script in
+`src/coop/deck_attack.cpp`. If it is still waiting in state 2, `0x4D210` queues trigger 51's create
+event (4) for that object alone. This preserves the normal wave sequence and avoids creating a torpedo
+from a destroyed plane. The script update rate, flight paths and mission objective are unchanged.
+
 ## Verification
 
 ```powershell
 python tools/timing_audit.py
 cmd /c "tools\dev.bat clang++ -std=c++20 -Isrc tests/frame_clock_test.cpp -o re/frame_clock_test.exe"
 & re/frame_clock_test.exe
+cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc -Isdk/runtime tests/deck_attack_test.cpp src/coop/deck_attack.cpp -o re/deck_attack_test.exe"
+& re/deck_attack_test.exe
 cmd /c "tools\dev.bat cmake --build out\build\release -- -k 0 -j 12"
 ```
 

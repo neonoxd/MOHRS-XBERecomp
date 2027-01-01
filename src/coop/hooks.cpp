@@ -1,5 +1,6 @@
 // Hooks for moh3rdc.xbe (co-op). A strong definition replaces the recompiled function at that address. The same
 // game functions as in src/game/hooks.cpp, found by their bytes in this build of the game code.
+#include "coop/deck_attack.h"
 #include "common/mouse_look.h"
 #include "common/cheats.h"
 #include "common/controller_routing.h"
@@ -154,6 +155,8 @@ X86_FUNC(sub_000CD820) {
 X86_EXTERN_FUNC(__imp__sub_0004DF00);
 X86_FUNC(sub_0004DF00) {
     uint32_t target = R32(ctx.esp + 4), message = R32(ctx.esp + 8);
+    // 0x51DB0 notifies the spawn script when its aircraft is removed.
+    if (R32(ctx.esp) == 0x51E03 && message == 0x17C) game::DeckPlaneRemoved(ctx, target);
     __imp__sub_0004DF00(ctx, base);
     game::WeaponSwitchPosted(target, message, (ctx.eax & 0xFF) != 0, game::kCoopWeapons);
 }
