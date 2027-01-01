@@ -21,6 +21,12 @@ the previous owner's motors are stopped on a mode change. Another player's input
 
 ### Implementation
 
+`sdk/runtime/core/input.cpp` assigns one slot per nonzero `SDL_GetGamepadSteamHandle` value before mapping
+slots to Xbox ports. If multiple SDL instances share that handle, the current instance keeps the slot and
+another can take it over on unplug. Devices without a handle stay independent. The SDK refreshes slots on
+connect, disconnect, remap and Steam handle changes. The release log lists handles in hex and identifies
+skipped SDL IDs with `sharing Steam handle`.
+
 `src/common/controller_routing.{h,cpp}` owns routing and the transition filter. The SDK's optional
 `GameInfo::controller_port(port, rumble)` maps guest ports to SDL slots before reading input or setting motors (null
 keeps the SDK mapping). The pad callback adds KBM to port 0.
@@ -383,6 +389,8 @@ unless Modern Aiming is on: then its rules keep the velocity while aiming, with 
 cmd /c "tools\dev.bat cmake --build out\build\release --target MOHRS MOHRS_code MOHRSCoop MOHRSCoop_code -- -j 12"
 cmd /c "tools\dev.bat clang++ -std=c++20 -D_CRT_SECURE_NO_WARNINGS -Isrc -Isdk/runtime tests/controller_routing_test.cpp src/common/controller_routing.cpp src/common/mouse_look.cpp -o re/controller_routing_test.exe"
 & re/controller_routing_test.exe
+cmd /c "tools\dev.bat clang++ -std=c++20 -Isdk/runtime tests/gamepad_slots_test.cpp -o re/gamepad_slots_test.exe"
+& re/gamepad_slots_test.exe
 ```
 
 ```powershell

@@ -2,46 +2,68 @@
 #include "core/input.h"
 
 #include <algorithm>
-#include <iterator>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 #include <SDL3/SDL.h>
 
 #include "app/app.h"
+#include "core/gamepad_slots.h"
 #include "core/log.h"
 
 namespace input {
 
 namespace {
 
-// A controller takes the lowest free physical slot and keeps it until unplugged. Games can map guest ports to it.
 std::mutex g_lock;
 bool g_sdl = false;
+std::vector<SDL_Gamepad*> g_open;
+GamepadSlots g_slots{};
 SDL_Gamepad* g_pads[4] = {};
 
+void RefreshPads() {
+    std::vector<GamepadDevice> devices;
+    for (auto* pad : g_open)
+        devices.push_back({SDL_GetGamepadID(pad), SDL_GetGamepadSteamHandle(pad)});
+    auto slots = AssignGamepads(devices, g_slots);
+    for (size_t i = 0; i < slots.size(); i++) {
+        auto [id, handle] = slots[i];
+        if (id == g_slots[i].id && handle == g_slots[i].steam_handle) continue;
+        if (g_pads[i] && id != g_slots[i].id) SDL_RumbleGamepad(g_pads[i], 0, 0, 0);
+        g_pads[i] = nullptr;
+        if (!id) continue;
+        auto it = std::find_if(devices.begin(), devices.end(), [=](auto d) { return d.id == id; });
+        auto* pad = g_pads[i] = g_open[it - devices.begin()];
+        const char* name = SDL_GetGamepadName(pad);
+        LOGR("input: controller %d connected: %s (%04X:%04X, SDL id %u, Steam handle %llX)", int(i + 1),
+             name ? name : "", SDL_GetGamepadVendor(pad), SDL_GetGamepadProduct(pad), id,
+             static_cast<unsigned long long>(handle));
+    }
+    for (auto d : devices) {
+        if (!d.steam_handle) continue;
+        for (auto s : slots)
+            if (s.id != d.id && s.steam_handle == d.steam_handle)
+                LOGR("input: ignoring SDL id %u sharing Steam handle with SDL id %u", d.id, s.id);
+    }
+    g_slots = slots;
+}
+
 void AddPad(SDL_JoystickID id) {
-    for (SDL_Gamepad* pad : g_pads)
-        if (pad && SDL_GetGamepadID(pad) == id) return;
-    SDL_Gamepad** slot = std::find(std::begin(g_pads), std::end(g_pads), nullptr);
-    if (slot == std::end(g_pads)) return;
-    *slot = SDL_OpenGamepad(id);
-    const char* name = *slot ? SDL_GetGamepadName(*slot) : SDL_GetError();
-    // Keep distinct SDL devices visible in release logs, including a Steam mapping alongside a native pad.
-    if (*slot)
-        LOGR("input: controller %d connected: %s (%04X:%04X, SDL id %u, Steam handle %s)", int(slot - g_pads) + 1,
-             name ? name : "", SDL_GetGamepadVendor(*slot), SDL_GetGamepadProduct(*slot), id,
-             SDL_GetGamepadSteamHandle(*slot) ? "yes" : "no");
-    else LOGE("input: controller %d failed to open: %s", int(slot - g_pads) + 1, name ? name : "");
+    for (auto* pad : g_open)
+        if (SDL_GetGamepadID(pad) == id) return;
+    if (auto* pad = SDL_OpenGamepad(id)) g_open.push_back(pad);
+    else LOGE("input: SDL id %u failed to open: %s", id, SDL_GetError());
 }
 
 void RemovePad(SDL_JoystickID id) {
-    for (int i = 0; i < 4; i++) {
-        if (!g_pads[i] || SDL_GetGamepadID(g_pads[i]) != id) continue;
-        SDL_CloseGamepad(g_pads[i]);
-        g_pads[i] = nullptr;
-        LOGR("input: controller %d unplugged (SDL id %u)", i + 1, id);
-    }
+    auto it = std::find_if(g_open.begin(), g_open.end(), [=](auto* pad) { return SDL_GetGamepadID(pad) == id; });
+    if (it == g_open.end()) return;
+    for (auto& pad : g_pads)
+        if (pad == *it) pad = nullptr;
+    SDL_CloseGamepad(*it);
+    g_open.erase(it);
+    LOGR("input: unplugged SDL id %u", id);
 }
 
 // once a millisecond at most, however many ports and threads read
@@ -51,11 +73,15 @@ void UpdatePads() {
     if (!g_sdl || now == last) return;
     last = now;
     SDL_PumpEvents();
+    bool changed = false;
     SDL_Event e;
     while (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) == 1) {
         if (e.type == SDL_EVENT_GAMEPAD_ADDED) AddPad(e.gdevice.which);
         else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) RemovePad(e.gdevice.which);
+        else if (e.type != SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED && e.type != SDL_EVENT_GAMEPAD_REMAPPED) continue;
+        changed = true;
     }
+    if (changed) RefreshPads();
 }
 
 }  // namespace
@@ -82,6 +108,7 @@ void Init() {
     if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
         for (int i = 0; i < count; i++) AddPad(ids[i]);
         SDL_free(ids);
+        RefreshPads();
     }
 }
 
